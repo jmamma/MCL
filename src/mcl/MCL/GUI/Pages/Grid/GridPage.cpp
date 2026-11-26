@@ -340,6 +340,16 @@ void GridPage::init() {
 #endif
 }
 
+void GridPage::set_slot_pending(GridSlot n, GridRow state) {
+  const GridRow current = active_slots[n];
+  // A second load before the first fires keeps the row still playing. A
+  // column playing a DEST load (SLOT_OFFSET_LOAD) has no row of its own.
+  if (current != SLOT_PENDING) {
+    playing_slots[n] = current;
+  }
+  active_slots[n] = state;
+}
+
 void GridPage::setup() {
   param1.cur = param1.old = mcl_cfg.col;
   param2.cur = param2.old = mcl_cfg.row;
@@ -347,6 +357,7 @@ void GridPage::setup() {
   cur_col = mcl_cfg.cur_col;
   cur_row = mcl_cfg.cur_row;
   memset(active_slots, SLOT_DISABLED, sizeof(active_slots));
+  memset(playing_slots, SLOT_DISABLED, sizeof(playing_slots));
   /*
   cur_col = 0;
   if (mcl_cfg.row < MAX_VISIBLE_ROWS) { cur_row = mcl_cfg.row; }
@@ -902,7 +913,13 @@ void GridPage::display_grid() {
 
       GridSlot track_grid_idx = track_idx + GRID_WIDTH * cur_grid;
       GridRow active_slot = active_slots[track_grid_idx];
-      bool active = row_idx == active_slot;
+      // Waiting to load, the column still plays its slot: it blinks until
+      // the load fires, beside the new slot's ring. (A DEST load stays
+      // SLOT_OFFSET_LOAD once it has fired, so it is not followed here.)
+      bool active =
+          row_idx == (active_slot == SLOT_PENDING
+                          ? playing_slots[track_grid_idx]
+                          : active_slot);
       if (!active || !blink_hint) {
         oled_display.print(label);
         if (active) {
