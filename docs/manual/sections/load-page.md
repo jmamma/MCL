@@ -21,7 +21,7 @@ On MegaCommand, MegaCMD and TBD, Load opens on the Grid Page itself. The left co
 | 3 | In Queue mode, `LEN`. In the other modes, `FADE` and its mode while the fade is on. |
 | 4 | The row the trigs load from, for example `A01`. |
 
-A slot that is waiting to load has a moving outline until it loads.
+A slot that is waiting to load has a moving outline until it loads. The slot its track is playing keeps blinking until then.
 
 Whether Load closes after a load is set by `CONFIG > SYSTEM > LOAD/SAVE` (see The LOAD/SAVE System Setting below).
 

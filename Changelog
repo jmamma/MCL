@@ -72,6 +72,7 @@ Configuration Menu page.
   The Load panel shows the load mode (LOAD, AUTO or QUE), a step count for
   timing a load, QUANT, and LEN in Queue mode. An arrow marks the row being
   loaded or saved, and slots waiting to load are outlined until they load.
+  The slot a track is playing keeps blinking until then.
 
   Hold the MegaCommand's Load | Yes button, or the Machinedrum's [ Global ],
   to edit the values on the Load panel: the load mode, QUANT, and FADE and

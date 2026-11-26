@@ -335,7 +335,7 @@ bool MCLActions::take_deferred_load(GridSlot n) {
   set_pending_load(n, row, point);
   chains[n].init();
   chains[n].mode = deferred_mode;
-  grid_page.active_slots[n] = SLOT_PENDING;
+  grid_page.set_slot_pending(n, SLOT_PENDING);
 #if MCL_GRID_IO_PANEL
   hold_outin(n);
 #endif
@@ -1100,7 +1100,8 @@ again:
 #if MCL_GRID_IO_PANEL
       loaded[dst] = 1;
 #endif
-      grid_page.active_slots[dst] = load_offset == 255 ? SLOT_PENDING : SLOT_OFFSET_LOAD;
+      grid_page.set_slot_pending(dst, load_offset == 255 ? SLOT_PENDING
+                                                         : SLOT_OFFSET_LOAD);
   }
 
   calc_next_transition();

@@ -49,6 +49,12 @@ public:
   bool write_cfg;
 
   GridRow active_slots[NUM_SLOTS];
+  // While a column waits to load (SLOT_PENDING) it still plays the row it
+  // had, kept here: the Grid page blinks that slot until the load fires.
+  GridRow playing_slots[NUM_SLOTS];
+  // Column n waits to load: active_slots[n] becomes state (SLOT_PENDING or
+  // SLOT_OFFSET_LOAD), keeping the row it plays in playing_slots[n].
+  void set_slot_pending(GridSlot n, GridRow state);
 
   GridIndex cur_grid;
   uint8_t slot_clear;
