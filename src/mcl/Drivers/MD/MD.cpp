@@ -2118,6 +2118,7 @@ uint8_t MDClass::assignMachineBulk(uint8_t track, MDMachine *machine,
     goto end;
   }
 
+  machine->repair_lfos(track & 15);
   memcpy(data + i, &machine->lfo, 5);
   i += 5;
   if (wide) {
@@ -2192,6 +2193,7 @@ uint8_t MDClass::assignMachineBulk(uint8_t track, SPSMachine *machine,
   }
 
   for (uint8_t lfo = 0; lfo < num_lfos; lfo++) {
+    md_repair_lfo_header(&machine->lfos[lfo].destinationTrack, track & 15);
     memcpy(data + i, &machine->lfos[lfo], 5);
     i += 5;
   }
@@ -2267,6 +2269,7 @@ void MDClass::insertMachineInKit(uint8_t track, MDMachine *machine,
 
   MDKit *kit_ = &kit;
 
+  machine->repair_lfos(track);
   // The record carries all 38 parameters, LFO-B and routing; one loaded from
   // an older track holds the defaults for the fields it never stored.
   memcpy(kit_->params[track], machine->params, SPS_PARAMS_PER_TRACK);
@@ -2316,6 +2319,8 @@ void MDClass::insertMachineInKit(uint8_t track, SPSMachine *machine,
   }
   kit_->models[track] = machine->get_model_raw();
 
+  md_repair_lfo_header(&machine->lfos[0].destinationTrack, track);
+  md_repair_lfo_header(&machine->lfos[1].destinationTrack, track);
   if (machine->lfos[0].destinationTrack > 15) {
     machine->lfos[0].destinationTrack = track;
   }

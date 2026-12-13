@@ -154,6 +154,33 @@ bool checkMachineRoutePackets() {
               bytes[12 + MODEL_ENVDEST] == 2 && bytes[size - 2] == 6;
         if (level != 255) ok &= bytes[size - 3] == level;
     }
+    // An LFO aimed at a track or parameter MDX doesn't have (field report
+    // 2026-12) goes out with MDX's default header; track 19 parameter 37 passes.
+    const uint8_t bad[][5]{{0x0d, 0x77, 0x46, 0, 0x2c}, {0x7f, 0xf7, 0x0f, 0, 0x2c},
+                           {255, 0, 0, 0, 0}};
+    const uint8_t fx[5]{19, 37, 0x46, 0, 0x2c}, repaired[5]{5, 0, 0, 4, 0};
+    for (const auto& header : bad)
+        for (uint8_t cached : {0, 16}) {
+            MDMachine legacy{};
+            legacy.track = 5;
+            legacy.init();
+            std::memcpy(&legacy.lfo.destinationTrack, header, 5);
+            std::memcpy(legacy.lfoB, fx, 5);
+            SPSMachine native{};
+            native.init();
+            std::memcpy(&native.lfos[0].destinationTrack, header, 5);
+            std::memcpy(&native.lfos[1].destinationTrack, fx, 5);
+            std::array<uint8_t, 128> bytes{};
+            const uint8_t* lfos = &bytes[12 + SPS_PARAMS_PER_TRACK];
+            output.init();
+            MD.assignMachineBulk(5 + cached, &legacy, 255, 255, true);
+            output.desktop_egress(bytes.data(), bytes.size());
+            ok &= !std::memcmp(lfos, repaired, 5) && !std::memcmp(lfos + 5, fx, 5);
+            output.init();
+            MD.assignMachineBulk(5 + cached, &native, 255, 255, true);
+            output.desktop_egress(bytes.data(), bytes.size());
+            ok &= !std::memcmp(lfos, repaired, 5) && !std::memcmp(lfos + 5, fx, 5);
+        }
     MD.save_kit_params();
     const uint8_t route = MD.kit.outputRouting[3];
     MD.kit.outputRouting[3] = 0;

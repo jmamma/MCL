@@ -685,6 +685,7 @@ LegacyMigrationStatus read_upgraded_md_track(Grid &grid, GridColumn column,
   }
   init_upgraded_md_track(dst, legacy_track.header.link, legacy_track.seq,
                          legacy_track.machine);
+  md_repair_lfo_header(&dst.machine.lfo.destinationTrack, column);
   return LEGACY_MIGRATE_OK;
 }
 
