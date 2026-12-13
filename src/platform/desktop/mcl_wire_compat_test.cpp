@@ -181,6 +181,16 @@ bool checkMachineRoutePackets() {
             output.desktop_egress(bytes.data(), bytes.size());
             ok &= !std::memcmp(lfos, repaired, 5) && !std::memcmp(lfos + 5, fx, 5);
         }
+    {  // A stopped load places the machine in MCL's Kit, which is then sent whole.
+        const MDKit savedKit = MD.kit;
+        MDMachine legacy{};
+        legacy.track = 5;
+        legacy.init();
+        std::memcpy(&legacy.lfo.destinationTrack, bad[0], 5);
+        MD.insertMachineInKit(5, &legacy, false);
+        ok &= !std::memcmp(&MD.kit.lfos[5].destinationTrack, repaired, 5);
+        MD.kit = savedKit;
+    }
     MD.save_kit_params();
     const uint8_t route = MD.kit.outputRouting[3];
     MD.kit.outputRouting[3] = 0;
