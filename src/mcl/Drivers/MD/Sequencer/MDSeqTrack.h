@@ -188,14 +188,14 @@ private:
 
 #if !defined(__AVR__)
 // Microtiming between an SPS-X step (MDX patterns and SPS-X tracks: +-127 is
-// +-min(ticks per step - 1, 23) ticks of 1/384 note) and an MD track step
+// 23 local subdivisions or legacy fixed ticks) and an MD track step
 // (+-127 is about +-1 step, in ticks of 1/192 note). md_ticks_per_step is the
 // MD track's ticks per step at the track's speed. The offset keeps its time,
 // to the nearest tick both can hold.
 int8_t spsx_microtiming_to_md_microtiming(int8_t microtiming,
-                                          uint16_t md_ticks_per_step);
+                                          uint16_t md_ticks_per_step, bool relative = false);
 int8_t md_microtiming_to_spsx_microtiming(int8_t microtiming,
-                                          uint16_t md_ticks_per_step);
+                                          uint16_t md_ticks_per_step, bool relative = false);
 #endif
 
 #endif /* MDSEQTRACK_H__ */

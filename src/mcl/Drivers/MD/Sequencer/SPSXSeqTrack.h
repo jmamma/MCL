@@ -85,6 +85,7 @@ public:
     spsx_retrig_state_t retrig;
 
     SPSXSeqTrack() : SPSXSeqDataTrack() {
+        relative_timing = true;
         active = MDSPSX_TRACK_TYPE;
         oneshot_mask = 0;
         notes.init();

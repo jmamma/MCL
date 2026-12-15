@@ -53,7 +53,7 @@ uint16_t StepSeqTrack::get_ticks_per_step(uint8_t speed_) {
     return tps;
 }
 
-uint8_t StepSeqTrack::get_quantized_step(int8_t &microtiming_out, uint8_t quant) {
+uint8_t StepSeqTrack::get_quantized_step(int8_t &microtiming_out, uint8_t quant, bool relative) {
     if (quant == 255) quant = mcl_cfg.rec_quant;
 
     uint16_t tps = get_ticks_per_step();
@@ -72,7 +72,7 @@ uint8_t StepSeqTrack::get_quantized_step(int8_t &microtiming_out, uint8_t quant)
         return step;
     }
 
-    microtiming_out = stepseq_ticks_to_microtiming(signed_offset, tps);
+    microtiming_out = stepseq_ticks_to_microtiming(signed_offset, tps, relative);
     return step;
 }
 
@@ -205,7 +205,7 @@ int16_t BasicStepSeqDataTrack<LockCount>::effective_timing_offset(uint8_t step,
         STEPSEQ_IS_BIT_SET64(swing_mask, step)) {
         return (int16_t)(((uint16_t)swing_amount * tps + 25) / 50);
     }
-    return stepseq_microtiming_to_ticks(mt, tps);
+    return stepseq_microtiming_to_ticks(mt, tps, relative_timing);
 }
 
 template <std::size_t LockCount>
@@ -479,7 +479,7 @@ template <std::size_t LockCount>
 void BasicStepSeqDataTrack<LockCount>::record_track(uint8_t velocity) {
     if (step_count >= length) return;
     int8_t mt = 0;
-    uint8_t step = get_quantized_step(mt);
+    uint8_t step = get_quantized_step(mt, 255, relative_timing);
     ignore_step = step;
     set_track_step(step, mt, velocity);
 }

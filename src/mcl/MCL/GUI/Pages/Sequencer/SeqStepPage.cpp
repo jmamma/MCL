@@ -177,7 +177,7 @@ void draw_active_microtiming(SeqStepTrackRef active_track, uint8_t encoder_value
 #if !defined(__AVR__)
   if (active_track.uses_signed_microtiming()) {
     mcl_gui.draw_microtiming_spsx(
-        active_track.speed(),
+        active_track.timing_ruler_speed(),
         active_track.microtiming_from_encoder(encoder_value), condition);
     if (notify_remote) {
       notify_remote_microtiming(active_track, encoder_value, step);
@@ -927,11 +927,11 @@ bool SeqStepPage::handleEvent(gui_event_t *event) {
           return true;
         }
         case MDX_KEY_LEFT: {
-          seq_param2.cur -= 1;
+          if (seq_param2.cur > seq_param2.min) --seq_param2.cur;
           return true;
         }
         case MDX_KEY_RIGHT: {
-          seq_param2.cur += 1;
+          if (seq_param2.cur < seq_param2.max) ++seq_param2.cur;
           return true;
         }
         }

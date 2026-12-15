@@ -170,6 +170,7 @@ enum {
   MD_COMPACT_ALL_SCALE_SPEED = 33,
   MD_COMPACT_MASTER_SPEED = 34,
   MD_COMPACT_ALL_LENGTH = 35,
+  MD_COMPACT_RELATIVE_TIMING = 0x40,
   MD_COMPACT_SPLIT_TIMING = 0x80
 };
 
@@ -181,8 +182,8 @@ bool md_compact_timing_valid(const uint8_t *settings) {
     return false;
   }
   if ((all_scale_speed & MD_COMPACT_SPLIT_TIMING) == 0)
-    return all_scale_speed <= 3 && all_length <= 1;
-  return (all_scale_speed & 0x60) == 0 && all_length >= 1 &&
+    return (all_scale_speed & ~MD_COMPACT_RELATIVE_TIMING) <= 3 && all_length <= 1;
+  return (all_scale_speed & 0x20) == 0 && all_length >= 1 &&
          all_length <= ((all_scale_speed & 3) + 1) * 16;
 }
 
@@ -298,7 +299,8 @@ void md_compact_pack_settings(ElektronDataToSysexEncoder *encoder,
   md_compact_pack8(encoder, pattern.swingEditAll ? 1 : 0);
   md_compact_pack8(encoder, pattern.ext_scale_mode);
   md_compact_pack8(encoder, pattern.patternLength);
-  md_compact_pack8(encoder, pattern.scale);
+  md_compact_pack8(encoder, pattern.scale |
+      (pattern.ext_relative_timing ? MD_COMPACT_RELATIVE_TIMING : 0));
   md_compact_pack8(encoder, pattern.doubleTempo);
   md_compact_pack8(encoder, pattern.ext_tempo_multiplier);
   md_compact_pack8(encoder, pattern.kit);
@@ -618,6 +620,7 @@ void MDPattern::clearPattern() {
 
 #if !defined(__AVR__)
   version = 0x03;
+  ext_relative_timing = false;
   memset(ext_microtiming, 0, sizeof(ext_microtiming));
   memset(ext_step_flags, 0, sizeof(ext_step_flags));
   memset(ext_condition_mode_high, 0, sizeof(ext_condition_mode_high));
@@ -814,6 +817,7 @@ bool MDPattern::fromSysex40(const SysexView &sysex) {
   ext_scale_mode = settings[MD_COMPACT_SCALE_MODE];
   patternLength = all_length > steps ? steps : all_length;
   // The stored ALL scale, kept as sent so a pattern goes back out unchanged.
+  ext_relative_timing = (settings[MD_COMPACT_ALL_SCALE_SPEED] & MD_COMPACT_RELATIVE_TIMING) != 0;
   scale = settings[MD_COMPACT_ALL_SCALE_SPEED] & 3;
   doubleTempo = md_compact_all_speed(settings);
   ext_tempo_multiplier =

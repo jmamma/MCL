@@ -75,9 +75,10 @@ uint64_t stepSeqPreviewTrigMask(
     if (seq.trig_mask & (1ULL << step)) {
       mask |= (1ULL << step);
       if (trigTiming != nullptr && step < maxTrigTiming) {
-        trigTiming[step] =
-            (int8_t)stepseq_microtiming_to_ticks(seq.microtiming[step],
-                                                 ticksPerStep);
+        const int ticks = stepseq_microtiming_to_ticks(
+            seq.microtiming[step], ticksPerStep, seq.relative_timing);
+        // The preview wire carries signed bytes. Never wrap late to early.
+        trigTiming[step] = int8_t(ticks < -127 ? -127 : ticks > 127 ? 127 : ticks);
       }
     }
   }

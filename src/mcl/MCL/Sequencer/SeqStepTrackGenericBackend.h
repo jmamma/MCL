@@ -28,6 +28,12 @@ public:
     tracks_.stepseq = &track;
   }
 
+  bool relative_timing() const {
+    return kind_ == KIND_STEPSEQ && tracks_.stepseq->relativeTiming();
+  }
+  uint8_t timing_ruler_speed() const {
+    return relative_timing() ? STEPSEQ_SPEED_1X : speed();
+  }
   bool uses_signed_microtiming() const { return kind_ == KIND_STEPSEQ; }
   bool clears_mute_on_pattern_clear() const { return kind_ == KIND_STEPSEQ; }
   bool shows_lock_value_popup() const { return kind_ == KIND_MD; }
@@ -145,7 +151,7 @@ public:
     }
     if (uses_signed_microtiming()) {
       step_edit()->draw_microtiming_signed(
-          param_context(), speed(), microtiming_from_encoder(encoder_value),
+          param_context(), timing_ruler_speed(), microtiming_from_encoder(encoder_value),
           condition, mode);
     } else {
       step_edit()->draw_microtiming(param_context(), speed(), encoder_value,
@@ -250,12 +256,17 @@ public:
     return seq_cond_step_to_knob(condition, plock, condition_count());
   }
 
-  uint8_t timing_encoder_min() const { return kind_ == KIND_MD ? 1 : 0; }
+  // Keep the signed knob centered at 127. Each detent on the relative
+  // ruler is one local subdivision, independent of the packed byte.
+  uint8_t timing_encoder_min() const {
+    return relative_timing() ? 127 - 23 : (kind_ == KIND_MD ? 1 : 0);
+  }
   uint8_t timing_encoder_center() const {
     return kind_ == KIND_MD ? SeqTrack::get_ticks_per_step(tracks_.md->speed)
                             : 127;
   }
   uint8_t timing_encoder_max() const {
+    if (relative_timing()) return 127 + 23;
     return kind_ == KIND_MD
                ? (uint8_t)(SeqTrack::get_ticks_per_step(tracks_.md->speed) * 2 - 1)
                : 254;
@@ -269,10 +280,12 @@ public:
       return (uint8_t)SeqTrack::microtiming_to_timing(
           tracks_.md->microtiming[step], ticks_per_step);
     }
-    return (uint8_t)(tracks_.stepseq->microtiming_value(step) + 127);
+    const int8_t mt = tracks_.stepseq->microtiming_value(step);
+    return uint8_t(127 + (relative_timing() ? stepseq_microtiming_to_ticks(mt, 24) : mt));
   }
   int8_t microtiming_from_encoder(uint8_t encoder_value) const {
-    return (int8_t)(encoder_value - 127);
+    const int8_t offset = int8_t(encoder_value - 127);
+    return relative_timing() ? stepseq_ticks_to_microtiming(offset, 24) : offset;
   }
   int8_t microtiming_for_step(uint8_t step) const {
     return kind_ == KIND_MD ? 0 : tracks_.stepseq->microtiming_value(step);
@@ -378,7 +391,7 @@ public:
         tracks_.md->microtiming[step] = mt;
       }
     } else {
-      int8_t mt = (int8_t)(encoder_value - 127);
+      int8_t mt = microtiming_from_encoder(encoder_value);
       if (tracks_.stepseq->microtiming_value(step) != mt) {
         tracks_.stepseq->clear_step_oneshot_state(step);
         tracks_.stepseq->set_microtiming_value(step, mt);

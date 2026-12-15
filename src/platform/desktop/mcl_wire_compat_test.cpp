@@ -1733,6 +1733,9 @@ bool checkMdxPatternTiming() {
         uint8_t length1, speed1, length2, speed2;
     };
     static const Case cases[] = {
+        // Relative timing, both independent and shared scale encodings.
+        {0, 128, 0xc0 | 3 | (4 << 2), 0, 64, true, 64, 4, 3, 48, 4, 64, 4},
+        {1, 64, 0x43, 4, 0, true, 64, 4, 3, 64, 4, 64, 4},
         // TRACK, INF, ALL 24 steps at 2x.
         {0, 0, 0x80 | 1 | (1 << 2), 0, 24, true, 24, 1, 1, 48, 1, 24, 4},
         // TRACK, master length 200, ALL 64 steps at 1/2x.
@@ -1789,7 +1792,9 @@ bool checkMdxPatternTiming() {
         }
         spsx1.merge_from_md(1, decoded.get());
         spsx2.merge_from_md(2, decoded.get());
-        if (decoded->patternLength != c.length ||
+        if (spsx1.relativeTiming() != bool(c.allScaleSpeed & 0x40) ||
+            spsx2.relativeTiming() != bool(c.allScaleSpeed & 0x40) ||
+            decoded->patternLength != c.length ||
             decoded->doubleTempo != c.speed || decoded->scale != c.scale ||
             decoded->ext_scale_mode != c.mode ||
             decoded->trackLength(1) != c.length1 ||
@@ -1937,6 +1942,42 @@ bool checkTriglessLockImport() {
 // Microtiming between MDX/SPS-X steps (1/384-note ticks, at most 23 and one
 // short of the next step) and MD track steps (12 ticks per step at 1x).
 bool checkMicrotimingConversion() {
+    // Observe when an empty step clears PRE, without sending any MIDI.
+    for (uint8_t speed = 0; speed < 8; ++speed) {
+        for (int unit = -23; unit <= 23; ++unit) {
+            SPSXSeqTrack tr;
+            tr.speed = speed;
+            tr.track_number = 0;
+            tr.length = 4;
+            tr.mute_state = SPSX_MUTE_OFF;
+            SeqStepTrackGenericBackend editor(tr);
+            editor.set_timing_from_encoder(2, 127 + unit);
+            if (editor.timing_encoder_min() != 104 || editor.timing_encoder_max() != 150 ||
+                editor.timing_encoder_for_step(2) != 127 + unit ||
+                tr.microtiming[2] != stepseq_ticks_to_microtiming(unit, 24)) return false;
+            const int period = tr.get_ticks_per_step();
+            const int offset = stepseq_microtiming_to_ticks(tr.microtiming[2], period, true);
+            const int due = 2 * period + offset + 1;
+            for (int tick = 1; tick <= 3 * period; ++tick) {
+                tr.conditional_flags |= tr.CONDITIONAL_PREV_TRIG;
+                tr.seq(nullptr, nullptr);
+                const bool serviced = !(tr.conditional_flags & tr.CONDITIONAL_PREV_TRIG);
+                if (serviced != (tick == 1 || tick == period+1 || tick == due)) {
+                    std::fprintf(stderr, "relative timing speed=%d unit=%d tick=%d due=%d\n",
+                                 speed, unit, tick, due);
+                    return false;
+                }
+            }
+        }
+    }
+    for (int unit=-23; unit<=23; ++unit) {
+        const auto legacy = SeqTrack::ticks_to_microtiming(unit, 24);
+        const auto relative = md_microtiming_to_spsx_microtiming(legacy, 24, true);
+        if (stepseq_microtiming_to_ticks(relative, 48, true) != 2*unit ||
+            stepseq_microtiming_to_ticks(relative, 48, false) != unit ||
+            spsx_microtiming_to_md_microtiming(relative, 24, true) != legacy)
+            return false;
+    }
     SPSXSeqTrack& spsx = mcl_seq.spsx_tracks[0];
     for (uint8_t speed = SEQ_SPEED_1X; speed <= SEQ_SPEED_4X; ++speed) {
         const uint16_t mdTps = SeqTrack::get_ticks_per_step(speed);

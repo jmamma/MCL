@@ -23,7 +23,7 @@ void SpsHostSeqBridge::sendTrackSummary(int track) {
     body[2] = tr->length;                // pattern length proxy (effective)
     body[3] = tr->track_length;          // 0 = follow pattern
     body[4] = tr->track_speed;
-    body[5] = 0;                         // scale (TODO: from pattern)
+    body[5] = tr->relativeTiming() ? 0x40 : 0; // Same flag as MD pattern scale.
     body[6] = tr->swing_amount;
     uint8_t* m = body + 7;
     spsSeqPutU64(m + 0 * 8, tr->trig_mask);

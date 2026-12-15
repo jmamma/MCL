@@ -157,26 +157,27 @@ inline uint8_t stepseq_popcount(uint64_t x) {
     return (uint8_t)((x * 0x0101010101010101ULL) >> 56);
 }
 
-inline int16_t stepseq_microtiming_to_ticks(int8_t mt, uint16_t tps) {
-    uint16_t range = tps > 1u ? (uint16_t)(tps - 1u) : 0u;
-    if (range > 23u) range = 23u;
-    int16_t value = (int16_t)mt;
-    int16_t magnitude = value < 0 ? (int16_t)-value : value;
-    int16_t ticks = (int16_t)(((int32_t)magnitude * range + 64) >> 7);
-    return value < 0 ? (int16_t)-ticks : ticks;
+inline int16_t stepseq_microtiming_to_ticks(int8_t mt, uint16_t tps, bool relative = false) {
+    if (!mt || tps <= 1) return 0;
+    const int range = relative ? 23 : (tps > 24 ? 23 : tps - 1);
+    const int magnitude = mt < 0 ? -int(mt) : int(mt);
+    int ticks = (magnitude * range + 64) >> 7;
+    if (relative && tps != 24) {
+        ticks = (ticks * tps + 12) / 24;
+        if (ticks >= tps) ticks = tps - 1;
+        if (!ticks) ticks = 1;
+    }
+    return int16_t(mt < 0 ? -ticks : ticks);
 }
 
-inline int8_t stepseq_ticks_to_microtiming(int16_t ticks, uint16_t tps) {
-    uint16_t range = tps > 1u ? (uint16_t)(tps - 1u) : 0u;
-    if (range > 23u) range = 23u;
-    if (range == 0u || ticks == 0) return 0;
-    if (ticks > (int16_t)range) ticks = (int16_t)range;
-    if (ticks < -(int16_t)range) ticks = -(int16_t)range;
-    int16_t magnitude = ticks < 0 ? (int16_t)-ticks : ticks;
-    int16_t encoded = (int16_t)(
-        ((int32_t)magnitude * 128 + range / 2u) / range);
-    if (encoded > 127) encoded = 127;
-    return (int8_t)(ticks < 0 ? -encoded : encoded);
+inline int8_t stepseq_ticks_to_microtiming(int16_t ticks, uint16_t tps, bool relative = false) {
+    if (!ticks || tps <= 1) return 0;
+    const int range = relative ? 23 : (tps > 24 ? 23 : tps - 1);
+    int magnitude = ticks < 0 ? -int(ticks) : int(ticks);
+    if (relative) magnitude = (magnitude * 24 + tps / 2) / tps;
+    // Both extremes use 127. INT8_MIN is reserved.
+    const int encoded = magnitude >= range ? 127 : (magnitude * 128 + range / 2) / range;
+    return int8_t(ticks < 0 ? -encoded : encoded);
 }
 
 inline uint8_t stepseq_cond_iter_encode(uint8_t x, uint8_t y) {

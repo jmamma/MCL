@@ -96,9 +96,9 @@ void SPSXSeqTrack::seq(MidiUartClass *uart_, MidiUartClass *uart2_) {
     uint16_t tps = get_ticks_per_step();
     bool retrig_scheduled_this_call = false;
 
-    tick_counter++;
-
-    if (tick_counter >= tps) {
+    // Relative tracks use counters 1..tps, including the last tick. Old
+    // grid slots advanced before servicing that tick. Keep their phase.
+    const auto advance = [&] {
         tick_counter = 0;
         cur_event_idx += spsx_popcount(steps[step_count].locks);
         if (ignore_step == step_count) {
@@ -106,8 +106,9 @@ void SPSXSeqTrack::seq(MidiUartClass *uart_, MidiUartClass *uart2_) {
         }
         step_count_inc();
         apply_pending_swing_amount();
-    }
-    update_legacy_progress_counter(tps);
+    };
+    ++tick_counter;
+    if (tick_counter >= tps && (!relative_timing || count_down)) advance();
 
     // MID machine note-off countdown
     if (notes.count_down) {
@@ -161,13 +162,12 @@ void SPSXSeqTrack::seq(MidiUartClass *uart_, MidiUartClass *uart2_) {
         }
 
         // Next step triggers early (negative microtiming).
-        // At very high speeds (e.g. tps=12 at 8x) and large negative microtiming,
-        // tps + microtiming_to_ticks(mt) can underflow to 0 or below, which would
-        // fire the trigger immediately on every tick. Clamp to >= 1.
+        // The grid point itself is counter 1, including when measured
+        // from the preceding step. Old slots used counter 0 for early hits.
         int8_t mt_next = microtiming[next_step];
         if (mt_next < 0 && current_step == 255) {
-            int16_t trigger_tick = (int16_t)(tps + spsx_microtiming_to_ticks(mt_next, tps));
-            if (trigger_tick < 1) trigger_tick = 1;
+            const int trigger_tick = tps + relative_timing +
+                stepseq_microtiming_to_ticks(mt_next, tps, relative_timing);
             if (tick_counter == (uint16_t)trigger_tick) {
                 current_step = next_step;
             }
@@ -274,6 +274,8 @@ void SPSXSeqTrack::seq(MidiUartClass *uart_, MidiUartClass *uart2_) {
     }
 
 end:
+    if (tick_counter >= tps) advance();
+    update_legacy_progress_counter(tps);
     port = port_old;
     port2 = port2_old;
 }
@@ -686,6 +688,7 @@ void SPSXSeqTrack::merge_from_md(uint8_t trk, MDPattern *pattern) {
         swing_mask = pattern->swingPatterns[trk];
     }
     swing_amount = spsx_swing_q14_to_amount(pattern->swingAmount);
+    relative_timing = pattern->version != MD_PATTERN_VERSION_SPSX || pattern->ext_relative_timing;
 
     // Use pattern length as default, SPSX extension overrides below
     if (pattern->patternLength > 0 && pattern->patternLength <= 64) {

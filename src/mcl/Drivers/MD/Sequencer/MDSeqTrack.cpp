@@ -146,27 +146,26 @@ static uint64_t md_rotate_mask(uint64_t mask, uint8_t length, uint8_t dir) {
 // At every speed an SPS-X step has twice the ticks of an MD track step, so
 // one MD track tick is two 1/384-note ticks.
 int8_t spsx_microtiming_to_md_microtiming(int8_t microtiming,
-                                          uint16_t md_ticks_per_step) {
+                                          uint16_t md_ticks_per_step, bool relative) {
   if (microtiming == 0 || md_ticks_per_step == 0) {
     return 0;
   }
   const int16_t spsx_ticks =
-      stepseq_microtiming_to_ticks(microtiming, md_ticks_per_step * 2);
+      stepseq_microtiming_to_ticks(microtiming, md_ticks_per_step * 2, relative);
   // An odd offset falls between two MD track ticks: take the one nearer the
   // grid, which keeps the step inside its own step.
   return SeqTrack::ticks_to_microtiming(spsx_ticks / 2, md_ticks_per_step);
 }
 
 int8_t md_microtiming_to_spsx_microtiming(int8_t microtiming,
-                                          uint16_t md_ticks_per_step) {
+                                          uint16_t md_ticks_per_step, bool relative) {
   if (microtiming == 0 || md_ticks_per_step == 0) {
     return 0;
   }
   const int16_t md_ticks =
       SeqTrack::microtiming_to_ticks(microtiming, md_ticks_per_step);
-  // Limited to the SPS-X range: 23 ticks, and one tick short of the next
-  // step at fast speeds.
-  return stepseq_ticks_to_microtiming(md_ticks * 2, md_ticks_per_step * 2);
+  // Convert physical ticks to the destination ruler before storing.
+  return stepseq_ticks_to_microtiming(md_ticks * 2, md_ticks_per_step * 2, relative);
 }
 #endif
 
@@ -1396,7 +1395,7 @@ void MDSeqTrack::merge_from_md(uint8_t track_number, MDPattern *pattern) {
         steps[a].cond_id = seq_cond_from_md(flags >> 2);
         steps[a].cond_plock = (flags >> 1) & 1;
         microtiming[a] = spsx_microtiming_to_md_microtiming(
-            pattern->ext_microtiming[track_number][a], ticks_per_step);
+            pattern->ext_microtiming[track_number][a], ticks_per_step, pattern->ext_relative_timing);
       }
     }
   }
