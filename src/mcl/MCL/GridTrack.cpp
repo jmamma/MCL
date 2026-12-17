@@ -92,6 +92,10 @@ void GridTrack::transition_load(uint8_t tracknumber, SeqTrack *seq_track,
   if (target > 0) {
     target--;
   }
+  // A sequencer tick between the clock read and the countdown store
+  // would leave this track one tick behind the rest of the row.
+  USE_LOCK();
+  SET_LOCK();
   uint32_t count_down =
       MidiClock.clock_diff_div192(MidiClock.div192th_counter, target);
   if (count_down > (0x10000UL * 12u - 4096u)) {
@@ -117,9 +121,9 @@ void GridTrack::transition_load(uint8_t tracknumber, SeqTrack *seq_track,
       count_down = (count_down + divider - 1) / divider;
     }
   }
-#endif
   USE_LOCK();
   SET_LOCK();
+#endif
   seq_track->count_down = count_down;
   CLEAR_LOCK();
 
