@@ -268,6 +268,9 @@ void GridTask::save_queue_handler() {
 #if defined(__AVR__)
 void GridTask::load_queue_handler() {
   if (load_queue.is_empty()) { return; }
+  // The opening locks and trigger are buffered for the next clock tick.
+  // Leave the next request queued until the UART can serve that buffer.
+  if (MidiClock.state == 2 && mcl_seq.mdfx_track.activation_queued) return;
 
   uint8_t mode;
   GridSlot offset;

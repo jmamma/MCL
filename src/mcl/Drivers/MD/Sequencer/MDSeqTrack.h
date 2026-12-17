@@ -63,6 +63,7 @@ public:
   void seq(MidiUartClass *uart_, MidiUartClass *uart2_);
 
   static void pre_seq(MidiUartClass *uart_);
+  static void send_cache(MidiUartClass *uart_);
   static void post_seq(MidiUartClass *uart_);
 
   void mute() { mute_state = SEQ_MUTE_ON; }

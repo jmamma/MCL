@@ -46,20 +46,25 @@ public:
         }
 #endif
 
-        uint16_t s = n;
-        if (wr + n > len) {
-            s = len - wr;
+        // The UART interrupt may drain the previous message during either
+        // copy. Publishing len, even briefly, makes an empty wrapped ring
+        // look nonempty and lets the interrupt transmit stale bytes.
+        const uint16_t start = wr;
+        const uint16_t tail = len - start;
+        const uint16_t first = n < tail ? n : tail;
+        memcpy_bank1((void*)(buf + start), src, first * sizeof(T));
+        if (n > first) {
+            memcpy_bank1((void*)buf, src + first, (n - first) * sizeof(T));
         }
-        memcpy_bank1((void*)(buf + wr), src, s * sizeof(T));
-        wr += s;
-        n -= s;
-        if (n) {
-            memcpy_bank1((void*)buf, src + s, n * sizeof(T));
-            wr = n;
-        }
-        if (wr == len) {
-            wr = 0;
-        }
+        const uint16_t next = n < tail ? start + n : n - tail;
+#if defined(__AVR__)
+        // Only the 16-bit cursor store needs interrupt exclusion.
+        LOCK();
+#endif
+        wr = next;
+#if defined(__AVR__)
+        CLEAR_LOCK();
+#endif
     }
 
     ALWAYS_INLINE() void put_h_isr(T c) volatile {

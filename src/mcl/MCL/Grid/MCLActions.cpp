@@ -1106,17 +1106,9 @@ again:
 
   calc_next_transition();
 
-  grid_task.next_active_row = row;
-  grid_task.chain_behaviour = false;
-  grid_task.row_update();
-
   if (recalc_latency) {
     calc_latency();
   }
-
-#if MCL_FEATURE_HOST_ARRANGER
-  sps_host_arr_bridge.notifyDirty(0xFF, (uint8_t)spsarr::DIRTY_ACTIVE);
-#endif
 
   DEBUG_PRINTLN(F("NEXT STEP"));
   DEBUG_PRINTLN(next_step);
@@ -1157,6 +1149,15 @@ again:
       goto again;
     }
   }
+
+  // Announce only the settled selection, once per request.
+  grid_task.next_active_row = row;
+  grid_task.chain_behaviour = false;
+  grid_task.row_update();
+
+#if MCL_FEATURE_HOST_ARRANGER
+  sps_host_arr_bridge.notifyDirty(0xFF, (uint8_t)spsarr::DIRTY_ACTIVE);
+#endif
 
 #if MCL_GRID_IO_PANEL
   // OUTIN, now the load points are settled (holding slots back inside the
