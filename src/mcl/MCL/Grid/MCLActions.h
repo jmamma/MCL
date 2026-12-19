@@ -61,6 +61,10 @@ public:
   uint16_t md_latency;
 
   uint16_t next_transition = (uint16_t)-1;
+  bool transition_pending = false;
+  // A fractional offset is 0..11. Its high bit marks an idle slot
+  // without losing the fraction or reserving a clock value for idle.
+  static constexpr uint8_t NO_TRANSITION = 0x80;
   uint16_t nearest_bar;
   uint8_t nearest_beat;
 
@@ -185,6 +189,7 @@ public:
   void manual_transition(uint8_t *slot_select_array, GridRow *row_array,
                          GridSlot load_offset);
   void update_chain_links(GridSlot n, GridDeviceTrack *gdt);
+  static void stage_track(DeviceTrack *track, GridColumn index, GridSlot slot);
   void cache_track(GridSlot n, GridDeviceTrack* gdt, GridColumn track_idx);
   void cache_next_tracks(uint8_t *slot_select_array, bool gui_update = false);
   static uint32_t ui_pass_margin() NOINLINE();

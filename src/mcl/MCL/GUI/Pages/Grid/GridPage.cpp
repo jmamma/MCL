@@ -691,7 +691,7 @@ void GridPage::display_counters() {
   mcl_print_P(mclstr_colon);
   oled_display.print(MidiClock.beat_counter);
 
-  if ((mcl_actions.next_transition != (uint16_t)-1) &&
+  if (mcl_actions.transition_pending &&
       (MidiClock.bar_counter <= mcl_actions.nearest_bar) &&
       (mcl_actions.nearest_beat > MidiClock.beat_counter ||
        mcl_actions.nearest_bar != MidiClock.bar_counter)) {

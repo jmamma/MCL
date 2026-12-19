@@ -89,9 +89,9 @@ void GridTrack::transition_load(uint8_t tracknumber, SeqTrack *seq_track,
 #if defined(__AVR__)
   uint32_t target = (uint32_t)mcl_actions.next_transition * 12u +
                     mcl_actions.transition_offsets[n];
-  if (target > 0) {
-    target--;
-  }
+  // Switch on the tick before the boundary, including step zero after
+  // the sixteenth-note counter wraps.
+  target = target ? target - 1u : 0x10000UL * 12u - 1u;
   // A sequencer tick between the clock read and the countdown store
   // would leave this track one tick behind the rest of the row.
   USE_LOCK();

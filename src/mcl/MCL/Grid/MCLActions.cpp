@@ -300,13 +300,16 @@ void MCLActions::init_chains() {
 // The point a Manual or Auto load made now goes in at: the next QUANT
 // boundary, as manual_transition() takes it.
 static uint16_t quant_load_point(uint8_t q) {
-  return (MidiClock.div16th_counter / q) * q + q;
+  LOCK();
+  const uint16_t now = MidiClock.div16th_counter;
+  CLEAR_LOCK();
+  return (now / q) * q + q;
 }
 
 bool MCLActions::chain_hops_before(GridSlot n, uint16_t point) {
   return is_grid_chain_load_mode(chains[n].mode) && links[n].loops != 0 &&
          grid_page.active_slots[n] != SLOT_DISABLED &&
-         next_transitions[n] != (uint16_t)-1 &&
+         !(transition_offsets[n] & NO_TRANSITION) &&
          MidiClock.clock_less_than(next_transitions[n], point);
 }
 
@@ -946,6 +949,26 @@ void MCLActions::load_tracks(uint8_t *slot_select_array,
   }
 }
 
+void MCLActions::stage_track(DeviceTrack *track, GridColumn index, GridSlot slot) {
+#ifdef __AVR__
+  // A 64-byte machine or 41-byte FX fill can occupy the wire for up to
+  // 2.56 ms at Turbo 8x. Both use the same conservative window.
+  // Give a buffered trigger the next tick. Leave interrupts enabled and
+  // bound the foreground wait in case the external clock stops.
+  if ((track->active == MD_TRACK_TYPE || track->active == MDFX_TRACK_TYPE) &&
+      MDSeqTrack::md_trig_mask &&
+      MidiClock.isStarted()) {
+    constexpr uint8_t assignment_ticks = 14;  // 5 kHz, including rounding
+    constexpr uint8_t clock_slack = 5;        // allow a late F8
+    const uint8_t deadline = MidiClock.div192_time + clock_slack;
+    uint16_t limit = 8192;
+    while (uint8_t(deadline - MidiClock.div192th_countdown) <=
+               assignment_ticks + clock_slack && --limit) {}
+  }
+#endif
+  track->transition_cache(index, slot);
+}
+
 void MCLActions::collect_tracks(uint8_t *slot_select_array,
                                 GridRow *row_array, GridSlot load_offset) {
 
@@ -1000,7 +1023,7 @@ void MCLActions::collect_tracks(uint8_t *slot_select_array,
       if (load_offset != 255) {
         device_track->on_copy(n & 0xF, track_idx_dst, false);
       }
-      device_track->transition_cache(track_idx_dst, dst);
+      stage_track(device_track, track_idx_dst, dst);
       send_machine[dst] = 1;
     }
 
@@ -1024,17 +1047,15 @@ void MCLActions::manual_transition(uint8_t *slot_select_array,
   uint8_t loaded[NUM_SLOTS] = {0};
 #endif
 
-  uint16_t next_step = q == 255 ? (uint16_t) -1 : (MidiClock.div16th_counter / q) * q + q;
+  uint16_t next_step = q == QUANT_LEN ? UINT16_MAX : quant_load_point(q);
 
   bool increase_loops = 0;
 
   bool recalc_latency = true;
-  uint8_t headroom = 0;
-  //uint8_t headroom = ceil(MidiClock.get_tempo()* 0.133333333333f * 0.200f);
   ////DEBUG_PRINTLN(F("manual trans"));
   GridSlot first_slot = 255;
 again:
-  bool overflow = next_step < MidiClock.div16th_counter;
+  bool found = false;
   GridRow row = grid_task.next_active_row;
 
   for (uint8_t n = 0; n < NUM_SLOTS; n++) {
@@ -1074,7 +1095,7 @@ again:
           LOCK();
           uint8_t cur_step_count = gdt_dst->seq_track->step_count;
           uint8_t cur_mod12_counter = gdt_dst->seq_track->mod12_counter;
-          uint8_t cur_div16th_counter = MidiClock.div16th_counter;
+          uint16_t cur_div16th_counter = MidiClock.div16th_counter;
           CLEAR_LOCK();
 
           next_transitions[dst] = cur_div16th_counter - ((uint16_t)cur_step_count *
@@ -1084,12 +1105,14 @@ again:
           bool ignore_overflow = true;
           calc_next_slot_transition(dst, ignore_chain_settings, ignore_overflow);
 
-          if (MidiClock.clock_less_than(next_transitions[dst], next_step)) {
+          if (!found || MidiClock.clock_less_than(next_transitions[dst], next_step)) {
+            found = true;
             next_step = next_transitions[dst];
           }
         }
       } else {
         set_pending_load(dst, row, next_step);
+        found = true;
         // if (grid_page.active_slots[n] < 0) {
         DEBUG_PRINT(F("slot man trans "));
         DEBUG_PRINT(dst);
@@ -1115,31 +1138,30 @@ again:
   DEBUG_PRINTLN(next_transition);
   DEBUG_PRINTLN(MidiClock.div16th_counter);
 
-  // int32_t pos = next_transition - (div192th_total_latency / 12) -
-  // MidiClock.div16th_counter; next transition should always be at least 2
-  // steps away.
-
-  uint32_t next_16th = (uint32_t)next_transition;
-
-  //only recalculate if next_transition is a manual transition.
-
-  if (next_transition == next_step) {
-    if (overflow) {
-      next_16th += (uint16_t)-1;
-    }
-    uint32_t next_32th = next_16th * 2;
-
-    uint32_t ticks_per_32th = MidiClock.div192th_ticks_per_16th() / 2u;
-    if (ticks_per_32th == 0) {
-      ticks_per_32th = 6;
-    }
-    const uint32_t latency_32th =
-        ((uint32_t)div192th_total_latency + ticks_per_32th - 1u) /
-        ticks_per_32th;
-    const uint32_t transition_guard = latency_32th + headroom;
-    if (next_32th <= (uint32_t)MidiClock.div32th_counter + transition_guard) {
-
+  // Only move the slots we are loading.
+  if (found && transition_pending && next_transition == next_step) {
+#if defined(__AVR__)
+    // GridTask starts the load one tick before its transmission budget.
+    // Compare the same clock in ticks. Rounding seven ticks to two
+    // 32nd notes can move a ready load a whole quantization interval.
+    const uint32_t point = MidiClock.div16th_to_div192(next_step);
+    LOCK();
+    const uint32_t now = MidiClock.div192th_counter;
+    CLEAR_LOCK();
+    if (MidiClock.clock_diff_div192(now, point) <= div192th_total_latency) {
+#else
+    const uint16_t ticks = MidiClock.div192th_ticks_per_16th() / 2u;
+    const uint16_t half = ticks ? ticks : 6u;
+    const uint16_t guard = div192th_total_latency ?
+        1u + (div192th_total_latency - 1u) / half : 0u;
+    LOCK();
+    const uint32_t now = MidiClock.div32th_counter;
+    CLEAR_LOCK();
+    const uint16_t ahead = next_step - uint16_t(now >> 1);
+    if (ahead <= ((guard + (now & 1u)) >> 1)) {
+#endif
       if (q == 255) {
+        // Recompute the earliest selected slot on the next pass.
         increase_loops = 1;
       } else {
         // DEBUG_PRINTLN(F("try again"));
@@ -1459,9 +1481,12 @@ void MCLActions::send_tracks_to_devices(uint8_t *slot_select_array,
         GridDeviceTrack *gdt = get_grid_dev_track(n);
         if (gdt != nullptr) {
           transition_level[n] = 0;
-          next_transitions[n] = MidiClock.div16th_counter -
-                                ((uint16_t)gdt->seq_track->step_count *
-                                 gdt->seq_track->get_speed_multiplier_int() / 12);
+          LOCK();
+          const uint16_t now = MidiClock.div16th_counter;
+          const uint8_t step = gdt->seq_track->step_count;
+          CLEAR_LOCK();
+          next_transitions[n] = now -
+              (uint16_t(step) * gdt->seq_track->get_speed_multiplier_int() / 12);
           transition_offsets[n] = 0;
           calc_next_slot_transition(n);
         }
@@ -1525,7 +1550,7 @@ void MCLActions::cache_track(GridSlot n, GridDeviceTrack* gdt, GridColumn track_
     DEBUG_PRINTLN(F("comparing sound"));
     if (ptrack->memcmp_sound(gdt->mem_slot_idx) != 0) {
       DEBUG_PRINTLN(F("no match"));
-      ptrack->transition_cache(track_idx, n);
+      stage_track(ptrack, track_idx, n);
       send_machine[n] = 1;
     }
   }
@@ -1628,18 +1653,18 @@ void MCLActions::calc_next_slot_transition(GridSlot n,
     }
     case LOAD_AUTO: {
       if (links[n].loops == 0) {
-        next_transitions[n] = -1;
+        transition_offsets[n] |= NO_TRANSITION;
         return;
       }
       break;
     }
     case LOAD_MANUAL: {
-      next_transitions[n] = -1;
+      transition_offsets[n] |= NO_TRANSITION;
       return;
     }
 #if MCL_FEATURE_HOST_ARRANGER
     case LOAD_ARRANG: {
-      next_transitions[n] = -1;
+      transition_offsets[n] |= NO_TRANSITION;
       return;
     }
 #endif
@@ -1647,8 +1672,8 @@ void MCLActions::calc_next_slot_transition(GridSlot n,
   }
 
   // next transition[n] already valid, use this.
-  if (next_transitions[n] == (uint16_t)-1 ||
-      (next_transitions[n] > next_transition && !ignore_overflow)) {
+  if (!ignore_overflow && ((transition_offsets[n] & NO_TRANSITION) ||
+                           next_transitions[n] > next_transition)) {
     return;
   }
 
@@ -1670,6 +1695,7 @@ void MCLActions::calc_next_slot_transition(GridSlot n,
   uint8_t len_substeps = len_q12 % 12;
 
   // Carry fractional steps as sub-step offset (0..11)
+  transition_offsets[n] &= ~NO_TRANSITION;
   transition_offsets[n] += len_substeps;
   if (transition_offsets[n] >= 12) {
     transition_offsets[n] -= 12;
@@ -1680,10 +1706,12 @@ void MCLActions::calc_next_slot_transition(GridSlot n,
   // DEBUG_DUMP(transition_offsets[n]);
   next_transitions[n] += len_steps;
 
-  // check for overflow and make sure next nearest step is greater than
-  // midiclock counter
+  // Compare against one tick. A torn read at 0x00ff can add 256 steps.
+  LOCK();
+  const uint16_t now = MidiClock.div16th_counter;
+  CLEAR_LOCK();
   while ((next_transitions[n] >= next_transitions_old) &&
-         (next_transitions[n] < MidiClock.div16th_counter)) {
+         (next_transitions[n] < now)) {
     next_transitions[n] += len_steps;
   }
 
@@ -1695,18 +1723,17 @@ void MCLActions::calc_next_slot_transition(GridSlot n,
 
 void MCLActions::calc_next_transition() {
   DEBUG_PRINTLN(F("calc_next_transition"));
-  next_transition = (uint16_t)-1;
-  // DEBUG_PRINT_FN();
-  for (uint8_t n = 0; n < NUM_SLOTS; n++) {
-    if (grid_page.active_slots[n] != SLOT_DISABLED) {
-      if ((links[n].loops > 0)) {
-        // && (links[n].row != grid_page.active_slots[n])) || links[n].length) {
-        if (MidiClock.clock_less_than(next_transitions[n], next_transition)) {
-          next_transition = next_transitions[n];
-        }
-      }
-    }
+  uint16_t soonest = UINT16_MAX;
+  bool pending = false;
+  for (uint8_t n = 0; n < NUM_SLOTS; ++n) {
+    if (grid_page.active_slots[n] == SLOT_DISABLED || !links[n].loops ||
+        (transition_offsets[n] & NO_TRANSITION)) continue;
+    const uint16_t at = next_transitions[n];
+    if (!pending || MidiClock.clock_less_than(at, soonest)) soonest = at;
+    pending = true;
   }
+  transition_pending = pending;
+  next_transition = soonest;
 
   nearest_bar = next_transition / 16 + 1;
   nearest_bar = nearest_bar - (nearest_bar / 100) * 100;
@@ -1754,7 +1781,7 @@ void MCLActions::calc_latency() {
   for (uint8_t n = 0; n < NUM_SLOTS; n++) {
     if (grid_page.active_slots[n] == SLOT_DISABLED)
       continue;
-    if (next_transitions[n] == next_transition) {
+    if (!(transition_offsets[n] & NO_TRANSITION) && next_transitions[n] == next_transition) {
       GridDeviceTrack *gdt = get_grid_dev_track(n);
       if (gdt == nullptr) {
         continue;

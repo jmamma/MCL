@@ -123,18 +123,6 @@ bool MDTrack::transition_cache(uint8_t tracknumber, GridSlot slotnumber) {
     machine.level = 0;
     break;
   }
-#ifdef __AVR__
-  // A 64-byte machine assignment takes 2.56 ms at 8x. If a trigger is
-  // already buffered and due within that interval, let the UART switch
-  // first. Only foreground work waits. Expire even if external clock stops.
-  if (MDSeqTrack::md_trig_mask && MidiClock.state == 2) {
-    // Allow one millisecond for the external F8 to arrive after the
-    // interpolated deadline. The timer runs at 5 kHz.
-    const uint8_t deadline = MidiClock.div192_time + 5;
-    uint16_t limit = 8192;
-    while (uint8_t(deadline - MidiClock.div192th_countdown) < 20 && --limit) {}
-  }
-#endif
   MD.sendMachineCache(tracknumber, &(machine), send_level, send);
   return true;
 }

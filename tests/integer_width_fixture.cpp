@@ -91,6 +91,12 @@ struct Display {
     void drawFastHLine(int16_t x, int16_t, int16_t w, uint8_t) { start = x; span = w; }
     void drawPixel(int16_t x, int16_t, uint8_t) { playhead = x; }
 } oled_display;
+void oled_rect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint8_t color) {
+    oled_display.drawRect(x, y, w, h, color);
+}
+void oled_hline(uint8_t x, uint8_t y, uint8_t w, uint8_t color) {
+    oled_display.drawFastHLine(x, y, w, color);
+}
 struct SeqExtStepPage {
     // MINIMAP_WIDTH
     static constexpr uint8_t pidx_x0 = 0, pidx_y = 0, pidx_h = 4;

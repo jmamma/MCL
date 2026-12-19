@@ -47,14 +47,17 @@ static void tick() {
 ''' + method + r'''
 static bool check() {
     GridTrack grid;
-    mcl_actions.next_transition=32; // Target tick 383.
-    for (interrupt_at=1; interrupt_at<=16; ++interrupt_at) {
+    for (uint8_t pass=0; pass<2; ++pass) {
+      mcl_actions.next_transition=pass ? 0 : 32;
+      const uint32_t start=(pass ? 0x10000UL : 32UL) * 12u - 9u;
+      for (interrupt_at=1; interrupt_at<=16; ++interrupt_at) {
         reads=0;
-        MidiClock.div192th_counter=375;
+        MidiClock.div192th_counter=start;
         for (auto &t : tracks) t.count_down=0;
         for (uint8_t i=0; i<16; ++i) grid.transition_load(i, &tracks[i], i);
-        if (locked || pending || MidiClock.div192th_counter!=376) return false;
+        if (locked || pending || MidiClock.div192th_counter!=start+1) return false;
         for (auto &t : tracks) if (t.count_down!=7) return false;
+      }
     }
     return true;
 }
