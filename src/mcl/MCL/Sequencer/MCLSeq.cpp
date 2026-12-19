@@ -152,6 +152,11 @@ inline __attribute__((always_inline)) void run_md_tick(MCLSeq &self, MidiUartCla
 #endif
   if (!legacy_tick) return;
 
+#if defined(__AVR__)
+  // The previous tick's mask is now being transmitted. Keep the
+  // foreground scheduler informed before the next mask is built.
+  self.md_trig_playing = MDSeqTrack::md_trig_mask != 0;
+#endif
   MDSeqTrack::pre_seq(uart);
   self.mdfx_track.activation_queued = false;
 

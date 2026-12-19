@@ -12,14 +12,20 @@ def source():
     return r'''
 #include <stdint.h>
 #include <avr/io.h>
+static bool excluded, polled_locked;
+#define LOCK() excluded=true
+#define CLEAR_LOCK() excluded=false
 struct MDSeqTrack {
     static uint16_t md_trig_mask;
 };
 uint16_t MDSeqTrack::md_trig_mask;
+struct { bool md_trig_playing; } mcl_seq;
+struct { bool wide = true; bool x20() {return wide;} } MD;
 struct Timer {
     uint8_t time, increment;
     unsigned reads;
     operator uint8_t() {
+        if (excluded) polled_locked=true;
         ++reads;
         uint8_t now = time;
         time += increment;
@@ -57,9 +63,14 @@ static unsigned run(uint8_t t, uint8_t inc, unsigned trig, uint8_t state,
 int main() {
     bool passed = run(37,1,1,2)==1 && run(38,1,1,2)==21 &&
                   run(52,1,1,2)==7 && run(58,1,1,2)==1 &&
-                  run(51,0,1,2)==8192 && run(51,0,0,2)==0 &&
+                  run(51,0,1,2)==8192 && run(51,0,0,2)==1 &&
                   run(51,0,1,0)==0 && run(51,0,1,2,7)==0 &&
                   run(52,1,1,2,MDFX_TRACK_TYPE)==7;
+    mcl_seq.md_trig_playing = true;
+    passed = passed && run(0, 1, 0, 2)==51 && run(2, 0, 0, 2)==8192;
+    MD.wide = false;
+    passed = passed && run(2, 0, 0, 2)==1;
+    passed = passed && !polled_locked && !excluded;
     UBRR0=103;
     UCSR0B=1<<TXEN0;
     UCSR0C=(1<<UCSZ01)|(1<<UCSZ00);

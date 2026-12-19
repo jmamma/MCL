@@ -956,14 +956,26 @@ void MCLActions::stage_track(DeviceTrack *track, GridColumn index, GridSlot slot
   // Give a buffered trigger the next tick. Leave interrupts enabled and
   // bound the foreground wait in case the external clock stops.
   if ((track->active == MD_TRACK_TYPE || track->active == MDFX_TRACK_TYPE) &&
-      MDSeqTrack::md_trig_mask &&
       MidiClock.isStarted()) {
     constexpr uint8_t assignment_ticks = 14;  // 5 kHz, including rounding
     constexpr uint8_t clock_slack = 5;        // allow a late F8
+    // Both inputs are 16 bits. Only the snapshot excludes interrupts.
+    LOCK();
     const uint8_t deadline = MidiClock.div192_time + clock_slack;
+    const bool pending = MDSeqTrack::md_trig_mask != 0;
+    CLEAR_LOCK();
+    // MDX is also busy decoding the locks and building the triggered
+    // frame. Hold inactive data for at most part of this one tick.
+    const bool protect = MD.x20();
+    // Ten ms at 5 kHz covers the SYN01 lock burst and the first frame.
+    // The next tick updates the hint. The loop limit covers a stopped clock.
+    constexpr uint8_t release = 50;
     uint16_t limit = 8192;
-    while (uint8_t(deadline - MidiClock.div192th_countdown) <=
-               assignment_ticks + clock_slack && --limit) {}
+    do {
+      const uint8_t at = MidiClock.div192th_countdown;
+      if ((!pending || uint8_t(deadline - at) > assignment_ticks + clock_slack) &&
+          (!protect || !mcl_seq.md_trig_playing || at >= release)) break;
+    } while (--limit);
   }
 #endif
   track->transition_cache(index, slot);

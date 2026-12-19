@@ -52,6 +52,9 @@ public:
 
 class MCLSeq : public ClockCallback {
 public:
+#if defined(__AVR__)
+  volatile bool md_trig_playing = false;
+#endif
   bool uart_sidechannel;
   bool realtime;
 

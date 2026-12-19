@@ -7,12 +7,14 @@ under MCL 5.10 below.
 - Row changes on MegaCommand and MegaCMD
 
   A track could start one sequencer tick late when a clock arrived as
-  MCL set up a row change. Tracks due together now start on the same
-  tick.
+  MCL set up a row change. MCL now sets the countdown and reads the
+  clock in the same interrupt-safe operation.
 
   During playback, MCL gives a buffered trig priority when machine
   or FX data for the next row could delay it at Turbo 8x. A row
   display refresh can also wait until the opening trigs are sent.
+  With X.20, MCL gives the MD time to process the hit before sending
+  more machine or FX data for a later row.
 
   With row length as the quantization setting, new selections could
   stall when another track already had a change due. They could also
