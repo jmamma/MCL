@@ -602,7 +602,7 @@ bool mcl_handleEvent(gui_event_t *event) {
           grid_page.last_page = current_page;
         }
         mcl.setPage(GRID_PAGE);
-        grid_page.bank_popup = 1;
+        grid_page.bank_popup = GridPage::BankHeld;
         grid_page.bank_popup_loadmask = 0;
         bool clear_states = false;
         key_interface.on(clear_states);

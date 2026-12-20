@@ -46,6 +46,7 @@ public:
 
   bool reload_slot_models;
   bool show_slot_menu;
+  bool load_no_held = false;
   bool write_cfg;
 
   GridRow active_slots[NUM_SLOTS];
@@ -77,11 +78,13 @@ public:
 
   PageIndex last_page = NULL_PAGE;
 
-  // bank_popup states:
-  //   0 = closed
-  //   1 = bank held (preview, MD-bank-key entry)
-  //   2 = pattern stage (trig press loads/chains in current bank)
-  uint8_t bank_popup;
+  enum BankPopupState : uint8_t {
+    BankClosed,
+    BankHeld,
+    BankCountdown,
+    BankSelectionFinished, // All trigs released while BANK is still held.
+  };
+  BankPopupState bank_popup = BankClosed;
   uint16_t bank_popup_lastclock;
   uint16_t bank_popup_loadmask;
 #ifdef PLATFORM_TBD
@@ -140,6 +143,7 @@ public:
   void set_active_row(GridRow row);
   bool is_slot_queue(uint8_t x, uint8_t y);
   void load_slot_models();
+  void open_slot_menu();
   void display_slot_menu();
   void display_counters();
   void display_grid_info();
@@ -154,6 +158,7 @@ public:
   void apply_slot_changes(bool ignore_undo = false, bool ignore_func = false);
 
   void load_old_col();
+  void start_bank_countdown();
   void close_bank_popup();
 
   void loop() override;

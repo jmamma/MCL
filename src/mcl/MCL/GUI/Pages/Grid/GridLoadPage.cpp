@@ -253,6 +253,12 @@ void GridLoadPage::group_load(GridRow row, GridSlot load_offset) {
 bool GridLoadPage::handleEvent(gui_event_t *event) {
   // Call parent GUI handler first.
   if (GridIOPage::handleEvent(event)) {
+#if !MCL_GRID_IO_PANEL
+    if (EVENT_CMD(event) && event->source == MDX_KEY_NO &&
+        event->mask == EVENT_BUTTON_PRESSED) {
+      grid_page.load_no_held = true;
+    }
+#endif
     return true;
   }
   DEBUG_DUMP(event->source);

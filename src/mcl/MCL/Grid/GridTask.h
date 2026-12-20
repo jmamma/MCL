@@ -106,6 +106,25 @@ class LoadQueue {
   }
 #endif
 
+#if !MCL_FEATURE_HOST_ARRANGER && !MCL_FEATURE_GRID_PRIVATE_LOADS
+  // The STAY page can receive several releases before the next grid task.
+  // Only extend the newest matching request, even if the ring is full.
+  bool merge_manual_row(GridRow row, const uint8_t *selected) {
+    if (is_empty()) return false;
+    const uint8_t last = (wr - 1) & (kCapacity - 1);
+    if (modes[last].mode != LOAD_MANUAL || modes[last].offset != 255)
+      return false;
+    GridRow *rows = row_selects[last];
+    for (uint8_t n = 0; n < NUM_SLOTS; ++n) {
+      if (rows[n] != 255 && rows[n] != row) return false;
+    }
+    for (uint8_t n = 0; n < NUM_SLOTS; ++n) {
+      if (selected[n]) rows[n] = row;
+    }
+    return true;
+  }
+#endif
+
   bool put(uint8_t mode, GridRow row, uint8_t *track_select_array,
            GridSlot offset = 255) {
     if (full || track_select_array == nullptr) { return false; }

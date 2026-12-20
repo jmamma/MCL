@@ -40,9 +40,8 @@ void BankPopupPage::init() {
   // Seed encoder + state from grid_page.bank.
   sync_bank_encoders();
 
-  // State 2 = "popup up". The countdown on AVR is bank_popup == 2 timing
-  // out; on TBD we never close on timeout — only via explicit close().
-  grid_page.bank_popup = 2;
+  // TBD keeps the popup visible until explicit close.
+  grid_page.bank_popup = GridPage::BankCountdown;
   grid_page.bank_popup_loadmask = 0;
   grid_page.bank_popup_first_trig = 255;
   grid_page.bank_popup_oled_visible = true;
@@ -66,7 +65,7 @@ void BankPopupPage::cleanup() {
   // by the page-pop flow itself).
   if (MD.connected) MD.draw_close_bank();
   key_interface.off();
-  grid_page.bank_popup = 0;
+  grid_page.bank_popup = GridPage::BankClosed;
   grid_page.bank_popup_loadmask = 0;
   grid_page.bank_popup_first_trig = 255;
   grid_page.bank_popup_oled_visible = true;
