@@ -597,12 +597,11 @@ void GridPage::loop() {
   }
 
 #ifndef PLATFORM_TBD
-  // AVR: state 2 is the post-release countdown — popup auto-closes after
-  // 800 ms. On TBD the popup is opened by a NO-button gesture instead of
-  // a held BANK key, so there's no natural release to time off; the popup
-  // stays up until trig→pattern or a re-press of NO closes it.
+  // Match the Machinedrum's local bank countdown after BANK is released.
+  // TBD opens the popup with NO and closes it explicitly.
+  constexpr uint16_t bank_timeout_ms = 32 * 48;
   if (bank_popup == 2 &&
-      clock_diff(bank_popup_lastclock, now) > 800) {
+      clock_diff(bank_popup_lastclock, now) >= bank_timeout_ms) {
     close_bank_popup();
     return;
   }
