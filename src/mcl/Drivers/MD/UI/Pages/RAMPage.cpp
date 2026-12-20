@@ -147,7 +147,7 @@ static void ram_store_and_link(RAMPage &page, MDTrack &md_track,
                                uint8_t row, uint8_t transition) {
   ram_finalize_seq(md_track, md_seq_track, track, linked_track, steps);
   mcl_actions.dev_sync_slot[0] = track;
-  md_track.transition_cache(track,track);
+  mcl_actions.stage_track(&md_track, track, track);
   md_track.store_in_mem(track);
   page.prepare_link(track, steps, row, transition);
 }

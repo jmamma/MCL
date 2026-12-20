@@ -109,6 +109,7 @@ public:
 #if !defined(__AVR__)
   /** SPS-X extension fields (hosted/RP2040 only) **/
   uint8_t version;
+  bool ext_relative_timing;
   int8_t ext_microtiming[16][64];
   uint8_t ext_step_flags[16][64];
   // The second bit of each step's condition mode, one bit per step: MDX's

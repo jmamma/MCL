@@ -185,8 +185,12 @@ void GridTask::row_update() {
 
 void GridTask::gui_update() {
   if (!update) { return; }
-  row_update();
+#if defined(__AVR__)
+  // Leave the row display pending until the buffered opening has the UART.
+  if (MidiClock.isStarted() && mcl_seq.mdfx_track.activation_queued) return;
+#endif
   update = 0;
+  row_update();
 }
 
 #if MCL_FEATURE_GRID_SAVE_QUEUE
@@ -268,6 +272,9 @@ void GridTask::save_queue_handler() {
 #if defined(__AVR__)
 void GridTask::load_queue_handler() {
   if (load_queue.is_empty()) { return; }
+  // The opening locks and trigger are buffered for the next clock tick.
+  // Leave the next request queued until the UART can serve that buffer.
+  if (MidiClock.state == 2 && mcl_seq.mdfx_track.activation_queued) return;
 
   uint8_t mode;
   GridSlot offset;
@@ -447,7 +454,7 @@ void GridTask::transition_handler() {
   GridActiveStateDirty active_state_dirty;
 
   while (true) {
-    if (MidiClock.state != 2 || mcl_actions.next_transition == (uint16_t)-1) {
+    if (MidiClock.state != 2 || !mcl_actions.transition_pending) {
       break;
     }
     uint16_t margin =
@@ -455,8 +462,12 @@ void GridTask::transition_handler() {
     if (margin < 2) {
       margin = 2;
     }
-    if (MidiClock.clock_less_than(MidiClock.div32th_counter + margin,
-                                  (uint32_t)mcl_actions.next_transition * 2)) {
+    // The 32nd counter wraps at twice the sixteenth-note period.
+    LOCK();
+    const uint32_t now = MidiClock.div32th_counter;
+    CLEAR_LOCK();
+    const uint32_t ahead = (uint32_t(mcl_actions.next_transition) * 2u - now) & 0x1ffffUL;
+    if (ahead > margin) {
       break;
     }
     uint8_t send_device_mask = 0;
@@ -492,6 +503,7 @@ void GridTask::transition_handler() {
 
       if ((mcl_actions.links[n].loops == 0) ||
           (grid_page.active_slots[n] == SLOT_DISABLED) ||
+          (mcl_actions.transition_offsets[n] & MCLActions::NO_TRANSITION) ||
           (mcl_actions.next_transition != mcl_actions.next_transitions[n]))
         continue;
 

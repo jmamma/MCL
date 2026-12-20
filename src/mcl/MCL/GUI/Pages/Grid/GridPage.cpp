@@ -306,6 +306,7 @@ void GridPage::init() {
   grid_knobs(encoders);
   param1.max = getWidth() - 1;
   show_slot_menu = false;
+  load_no_held = false;
   old_col = 255;
   reload_slot_models = false;
   draw_encoders = false;
@@ -373,7 +374,7 @@ void GridPage::cleanup() {
 #endif
   oled_font_default();
   oled_text_color(WHITE, BLACK);
-  bank_popup = 0;
+  bank_popup = BankClosed;
 }
 
 void GridPage::load_row(uint8_t n, GridRow row) {
@@ -413,8 +414,15 @@ void GridPage::send_row_led() {
   }
   MD.set_trigleds(blink_mask, TRIGLED_EXCLUSIVENDYNAMIC, 1);
 }
+
+void GridPage::start_bank_countdown() {
+  bank_popup = BankCountdown;
+  bank_popup_lastclock = read_clock_ms();
+  MD.draw_bank(bank & 3); // Restart the Machinedrum's boxes with our timer.
+}
+
 void GridPage::close_bank_popup() {
-  if (bank_popup == 2) {
+  if (bank_popup == BankCountdown) {
     MD.draw_close_bank();
   }
   key_interface.off();
@@ -423,7 +431,7 @@ void GridPage::close_bank_popup() {
     mcl.setPage(last_page);
   }
   last_page = NULL_PAGE;
-  bank_popup = 0;
+  bank_popup = BankClosed;
   bank_popup_loadmask = 0;
 #ifdef PLATFORM_TBD
   bank_popup_first_trig = 255;
@@ -597,12 +605,11 @@ void GridPage::loop() {
   }
 
 #ifndef PLATFORM_TBD
-  // AVR: state 2 is the post-release countdown — popup auto-closes after
-  // 800 ms. On TBD the popup is opened by a NO-button gesture instead of
-  // a held BANK key, so there's no natural release to time off; the popup
-  // stays up until trig→pattern or a re-press of NO closes it.
-  if (bank_popup == 2 &&
-      clock_diff(bank_popup_lastclock, now) > 800) {
+  // Match the Machinedrum's local bank countdown after BANK is released.
+  // TBD opens the popup with NO and closes it explicitly.
+  constexpr uint16_t bank_timeout_ms = 32 * 48;
+  if (bank_popup == BankCountdown &&
+      clock_diff(bank_popup_lastclock, now) >= bank_timeout_ms) {
     close_bank_popup();
     return;
   }
@@ -691,7 +698,7 @@ void GridPage::display_counters() {
   mcl_print_P(mclstr_colon);
   oled_display.print(MidiClock.beat_counter);
 
-  if ((mcl_actions.next_transition != (uint16_t)-1) &&
+  if (mcl_actions.transition_pending &&
       (MidiClock.bar_counter <= mcl_actions.nearest_bar) &&
       (mcl_actions.nearest_beat > MidiClock.beat_counter ||
        mcl_actions.nearest_bar != MidiClock.bar_counter)) {
@@ -1309,6 +1316,35 @@ COLD_SMALL() void GridPage::apply_slot_changes(bool ignore_undo, bool ignore_fun
   old_col = 255;
 }
 
+void GridPage::open_slot_menu() {
+  DEBUG_DUMP(getCol());
+  DEBUG_DUMP(getRow());
+  if (!slot.load_from_grid(getCol() + cur_grid * GRID_WIDTH, getRow())) { return; }
+  DEBUG_PRINTLN(F("what's in the slot"));
+  DEBUG_DUMP(slot.link.loops);
+  DEBUG_DUMP(slot.link.row);
+  slot_load_sound = slot.load_sound() ? 1 : 0;
+  slot_menu_grid = cur_grid;
+  slot_original_link = slot.link;
+  encoders[0] = &grid_slot_param1;
+  encoders[1] = &grid_slot_param2;
+  encoders[2] = &param3;
+  encoders[3] = &param4;
+  param3.cur = 1;
+  param4.cur = 1;
+  slot_apply = 0;
+  old_col = 255;
+  if (!slot.is_ext_track()) {
+    grid_slot_page.menu.enable_entry(1, true);
+    grid_slot_page.menu.enable_entry(2, false);
+  } else {
+    grid_slot_page.menu.enable_entry(1, false);
+    grid_slot_page.menu.enable_entry(2, true);
+  }
+  show_slot_menu = true;
+  grid_slot_page.init();
+}
+
 bool GridPage::handleEvent(gui_event_t *event) {
 #if MCL_GRID_IO_PANEL
   if (io_mode && io_handleEvent(event)) {
@@ -1326,17 +1362,22 @@ bool GridPage::handleEvent(gui_event_t *event) {
 
     GridRow row = grid_page.bank * 16 + track;
     if (event->mask == EVENT_BUTTON_RELEASED) {
-      if (grid_page.bank_popup > 0) {
+      if (grid_page.bank_popup) {
         if (note_interface.notes_all_off()) {
-          grid_page.bank_popup_loadmask = 0;
-          grid_page.close_bank_popup();
+          if (bank_popup == BankCountdown) {
+            close_bank_popup();
+          } else {
+            // Finish this chain. Another tap with BANK held starts a new one.
+            bank_popup_loadmask = 0;
+            bank_popup = BankSelectionFinished;
+          }
         }
         return true;
       }
     }
 
     else if (event->mask == EVENT_BUTTON_PRESSED) {
-      if (grid_page.bank_popup > 0) {
+      if (grid_page.bank_popup) {
 
         uint8_t load_mode_old = mcl_cfg.load_mode;
         uint16_t loadmask = grid_page.bank_popup_loadmask;
@@ -1393,15 +1434,10 @@ bool GridPage::handleEvent(gui_event_t *event) {
           mcl_gui.set_trigleds_color(head_mask, kRedBright);
         }
 #else
-        // AVR: a held BANK key is the gesture modifier — pressing a trig
-        // while no BANK key is held collapses straight to "load and close".
-        // TBD keeps the popup up across multiple trig presses; the
-        // EVENT_BUTTON_RELEASED branch closes once all trigs are released.
-        if (!key_interface.is_key_down(MDX_KEY_BANKA) &&
-            !key_interface.is_key_down(MDX_KEY_BANKB) &&
-            !key_interface.is_key_down(MDX_KEY_BANKC) &&
-            !key_interface.is_key_down(MDX_KEY_BANKD)) {
-          grid_page.close_bank_popup();
+        if (bank_popup == BankCountdown) {
+          start_bank_countdown();
+        } else {
+          bank_popup = BankHeld;
         }
 #endif
         mcl_cfg.load_mode = load_mode_old;
@@ -1447,16 +1483,22 @@ bool GridPage::handleEvent(gui_event_t *event) {
       if (func_down) {
         inc = 4;
       }
+      const bool is_arrow =
+          key == MDX_KEY_UP || key == MDX_KEY_DOWN ||
+          key == MDX_KEY_LEFT || key == MDX_KEY_RIGHT;
+      // A tap only dismisses Load. Start selection on the first arrow
+      // while NO is held and let that same arrow resize it below.
+      if (load_no_held && is_arrow && !show_slot_menu) {
+        open_slot_menu();
+        if (!show_slot_menu) return true;
+      }
       if (show_slot_menu) {
 #ifdef PLATFORM_TBD
-        const bool is_arrow =
-            key == MDX_KEY_UP || key == MDX_KEY_DOWN ||
-            key == MDX_KEY_LEFT || key == MDX_KEY_RIGHT;
         if (is_arrow) {
           // TBD default: when the slot menu is open, arrows navigate the
           // menu first. Hold the normal FUNC modifier to adjust the slot
-          // geometry instead.
-          if (!func_down) {
+          // geometry instead. NO held from Load already selects slots.
+          if (!func_down && !load_no_held) {
             switch (key) {
             case MDX_KEY_UP:
               grid_slot_page.encoders[1]->cur -= 1;
@@ -1499,9 +1541,6 @@ bool GridPage::handleEvent(gui_event_t *event) {
         }
 #endif
         switch (key) {
-        // case MDX_KEY_NO: {
-        //  goto slot_menu_off;
-        //}
         case MDX_KEY_YES: {
           slot_load = 1;
           goto slot_menu_off;
@@ -1519,9 +1558,6 @@ bool GridPage::handleEvent(gui_event_t *event) {
         apply_slot_edit:
           apply_slot_changes(false, true);
           init();
-          // if (key_interface.is_key_down(MDX_KEY_NO)) {
-          //  goto slot_menu_on;
-          //}
           return true;
         }
         case MDX_KEY_UP: {
@@ -1585,7 +1621,8 @@ bool GridPage::handleEvent(gui_event_t *event) {
       }
       case MDX_KEY_NO: {
         if (!show_slot_menu) {
-          goto slot_menu_on;
+          open_slot_menu();
+          return true;
         }
         break;
       }
@@ -1598,11 +1635,11 @@ bool GridPage::handleEvent(gui_event_t *event) {
         case MDX_KEY_BANKB:
         case MDX_KEY_BANKC:
         case MDX_KEY_BANKD: {
-          uint8_t bank = key - MDX_KEY_BANKA;
-          if (bank_popup == 1) {
-            bank_popup = 2;
-            bank_popup_lastclock = read_clock_ms();
-            MD.draw_bank(bank);
+          if ((bank & 3) != key - MDX_KEY_BANKA) return true;
+          if (bank_popup == BankSelectionFinished) {
+            close_bank_popup();
+          } else if (bank_popup == BankHeld) {
+            start_bank_countdown();
           }
           return true;
         }
@@ -1610,6 +1647,7 @@ bool GridPage::handleEvent(gui_event_t *event) {
       }
       switch (key) {
       case MDX_KEY_NO: {
+        load_no_held = false;
         if (!key_interface.is_key_down(MDX_KEY_PATSONG)) {
           goto slot_menu_off;
         }
@@ -1654,33 +1692,7 @@ bool GridPage::handleEvent(gui_event_t *event) {
 
     if (EVENT_PRESSED(event, Buttons.BUTTON3)) {
       if (key_interface.is_key_down(MDX_KEY_NO)) { return true; }
-    slot_menu_on:
-      DEBUG_DUMP(getCol());
-      DEBUG_DUMP(getRow());
-      if (!slot.load_from_grid(getCol() + cur_grid * GRID_WIDTH, getRow())) { return true; }
-      DEBUG_PRINTLN(F("what's in the slot"));
-      DEBUG_DUMP(slot.link.loops);
-      DEBUG_DUMP(slot.link.row);
-      slot_load_sound = slot.load_sound() ? 1 : 0;
-      slot_menu_grid = cur_grid;
-      slot_original_link = slot.link;
-      encoders[0] = &grid_slot_param1;
-      encoders[1] = &grid_slot_param2;
-      encoders[2] = &param3;
-      encoders[3] = &param4;
-      param3.cur = 1;
-      param4.cur = 1;
-      slot_apply = 0;
-      old_col = 255;
-      if (!slot.is_ext_track()) {
-        grid_slot_page.menu.enable_entry(1, true);
-        grid_slot_page.menu.enable_entry(2, false);
-      } else {
-        grid_slot_page.menu.enable_entry(1, false);
-        grid_slot_page.menu.enable_entry(2, true);
-      }
-      show_slot_menu = true;
-      grid_slot_page.init();
+      open_slot_menu();
       return true;
     }
 
@@ -1997,6 +2009,7 @@ static void io_read_md_pattern() {
 static bool io_saved;
 
 void GridPage::io_begin(uint8_t mode) {
+  load_no_held = false;
   io_mode = mode;
   io_editing = false;
   io_edit_leds = IO_LEDS_SELECTION;
@@ -2148,8 +2161,34 @@ void GridPage::io_action(bool groups) {
     if (groups) {
       mcl_actions.write_original = 1;
     }
-    grid_task.load_queue.put(mcl_cfg.load_mode, getRow(), track_select_array,
-                             GridIOPage::offset);
+    const GridRow row = getRow();
+    auto &queue = grid_task.load_queue;
+#if !MCL_FEATURE_HOST_ARRANGER && !MCL_FEATURE_GRID_PRIVATE_LOADS
+    if (stay && !groups && MidiClock.state == 2 && mcl_cfg.load_mode == LOAD_MANUAL &&
+        GridIOPage::offset == 255 && !(mcl_cfg.load_fade & 1)) {
+      // A queued row change must retain its place. Only consult the pending
+      // slots when no intervening request can replace them.
+      if (queue.is_empty()) {
+        bool any = false;
+        for (uint8_t n = 0; n < NUM_SLOTS; ++n) {
+          if (!track_select_array[n]) continue;
+          if (active_slots[n] == SLOT_PENDING && mcl_actions.links[n].row == row &&
+              mcl_actions.chains[n].mode == LOAD_MANUAL && !mcl_actions.load_fade_dir[n])
+            track_select_array[n] = 0;
+          else
+            any = true;
+        }
+        if (!any) {
+          io_clear_selection();
+          return;
+        }
+      } else if (queue.merge_manual_row(row, track_select_array)) {
+        io_clear_selection();
+        return;
+      }
+    }
+#endif
+    queue.put(mcl_cfg.load_mode, row, track_select_array, GridIOPage::offset);
   } else {
     if (io_saved) {
       io_read_md_pattern();
@@ -2443,6 +2482,7 @@ bool GridPage::io_handleEvent(gui_event_t *event) {
         return true;
       case MDX_KEY_NO:
         io_end();
+        load_no_held = load;
         return true;
       case MDX_KEY_SCALE:
         io_toggle_grid();

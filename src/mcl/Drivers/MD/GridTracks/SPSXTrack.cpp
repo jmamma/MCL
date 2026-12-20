@@ -11,7 +11,7 @@ namespace {
 
 int8_t legacy_md_microtiming_to_spsx(int8_t microtiming, uint8_t speed) {
   return md_microtiming_to_spsx_microtiming(
-      microtiming, SeqTrack::get_ticks_per_step(speed));
+      microtiming, SeqTrack::get_ticks_per_step(speed), true);
 }
 
 void copy_spsx_machine_to_md(const SPSMachine &src, MDMachine &dest) {
@@ -29,6 +29,7 @@ void convert_legacy_seq_to_spsx(const MDSeqTrackData &src,
                                 SPSXSeqTrack &dest) {
   uint8_t speed = dest.speed;
   dest.SPSXSeqTrackData::init();
+  dest.relative_timing = true;
   dest.mute_mask = src.mute_mask;
   dest.slide_mask = src.slide_mask;
   dest.swing_mask = src.swing_mask;
@@ -251,6 +252,7 @@ void SPSXTrack::load_seq_data(SeqTrack *seq_track) {
                                  *spsx_seq_track);
     } else {
       spsx_seq_track->SPSXSeqTrackData::init();
+      spsx_seq_track->relative_timing = true;
     }
 
     finalize_spsx_seq_load(*spsx_seq_track);

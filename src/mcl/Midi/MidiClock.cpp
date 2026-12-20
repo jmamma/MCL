@@ -71,16 +71,15 @@ uint32_t MidiClockClass::clock_diff_div192(uint32_t old_clock,
            ((0x10000UL * (uint32_t)div192th_ticks_per_16th()) - old_clock);
 }
 
+#if defined(__AVR__)
+__attribute__((noinline))
+#endif
 bool MidiClockClass::clock_less_than(uint16_t a, uint16_t b) {
-  uint32_t a_new = (uint32_t)a;
-  if (a < MidiClock.div16th_counter) {
-    a_new += 0x10000UL;
-  }
-  uint32_t b_new = (uint32_t)b;
-  if (b < MidiClock.div16th_counter) {
-    b_new += 0x10000UL;
-  }
-  return a_new < b_new;
+  // Compare distances from the same tick, including across rollover.
+  LOCK();
+  const uint16_t now = MidiClock.div16th_counter;
+  CLEAR_LOCK();
+  return uint16_t(a - now) < uint16_t(b - now);
 }
 
 bool MidiClockClass::clock_less_than(uint32_t a, uint32_t b) {

@@ -74,6 +74,27 @@ void clear_shift_step_selection(SeqStepPage &page) {
 }
 #endif
 
+bool send_step_leds(SeqStepTrackRef active_track, uint16_t mask) {
+  if (mask == trigled_mask) {
+    return false;
+  }
+  trigled_mask = mask;
+  active_track.set_step_edit_trig_leds(mask, TRIGLED_STEPEDIT);
+  return true;
+}
+
+// Publish the edited page without waiting for the next OLED frame. Read the
+// whole mask because a track or page change may precede that frame too.
+void send_pattern_edit(SeqStepPage &page, SeqStepTrackRef active_track) {
+  if (SeqPage::mask_type != MASK_PATTERN) {
+    return;
+  }
+  uint64_t mask = 0;
+  active_track.get_mask(&mask, MASK_PATTERN);
+  page.shed_mask(mask, active_track.length(), page_step_offset());
+  send_step_leds(active_track, mask);
+}
+
 void draw_active_step_masks(SeqStepPage &page, SeqStepTrackRef active_track,
                             uint8_t offset,
                             bool show_current_step = true) NOINLINE();
@@ -124,9 +145,7 @@ void draw_active_step_masks(SeqStepPage &page, SeqStepTrackRef active_track,
   uint64_t locks_on_step_mask_ = locks_on_step_display_mask;
   page.shed_mask(locks_on_step_mask_, length, offset);
 
-  if ((uint16_t)led_mask != trigled_mask) {
-    trigled_mask = led_mask;
-    active_track.set_step_edit_trig_leds(trigled_mask, TRIGLED_STEPEDIT);
+  if (send_step_leds(active_track, led_mask)) {
     if (active_track.uses_kit_sound() && SeqPage::mask_type == MASK_MUTE) {
       active_track.set_step_edit_trig_leds(mask, TRIGLED_STEPEDIT, 1);
     }
@@ -177,7 +196,7 @@ void draw_active_microtiming(SeqStepTrackRef active_track, uint8_t encoder_value
 #if !defined(__AVR__)
   if (active_track.uses_signed_microtiming()) {
     mcl_gui.draw_microtiming_spsx(
-        active_track.speed(),
+        active_track.timing_ruler_speed(),
         active_track.microtiming_from_encoder(encoder_value), condition);
     if (notify_remote) {
       notify_remote_microtiming(active_track, encoder_value, step);
@@ -662,6 +681,7 @@ bool SeqStepPage::handleEvent(gui_event_t *event) {
           active_track.clear_mute(step);
         }
         active_track.set_step(step, mask_type, true);
+        send_pattern_edit(*this, active_track);
         bitfield_set(&ignore_release, track);
       }
     } else if (event_mask == EVENT_BUTTON_RELEASED) {
@@ -687,6 +707,7 @@ bool SeqStepPage::handleEvent(gui_event_t *event) {
             TRIG_HOLD_TIME) {
           reset_undo();
           active_track.set_step(step, mask_type, false);
+          send_pattern_edit(*this, active_track);
           if (mask_type == MASK_PATTERN) {
             active_track.clear_step_oneshot(step);
             active_track.clear_conditional(step);
@@ -927,11 +948,11 @@ bool SeqStepPage::handleEvent(gui_event_t *event) {
           return true;
         }
         case MDX_KEY_LEFT: {
-          seq_param2.cur -= 1;
+          if (seq_param2.cur > seq_param2.min) --seq_param2.cur;
           return true;
         }
         case MDX_KEY_RIGHT: {
-          seq_param2.cur += 1;
+          if (seq_param2.cur < seq_param2.max) ++seq_param2.cur;
           return true;
         }
         }

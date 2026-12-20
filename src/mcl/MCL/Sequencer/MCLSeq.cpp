@@ -33,6 +33,19 @@ inline __attribute__((always_inline)) void prepare_tx_buffers(MidiUartClass *pri
   MidiUartClass *primary_side = uart_sidechannel ? &seq_tx1 : &seq_tx2;
   MidiUartClass *secondary_side = uart_sidechannel ? &seq_tx3 : &seq_tx4;
 
+#if defined(__AVR__)
+  // Keep draining the older sequencer buffer when there is no new data to
+  // mount. Replacing it here can interrupt a trigger or FX command mid-message.
+  if (engage_sidechannel && primary_output->txRb_sidechannel &&
+      primary_side->txRb->isEmpty_isr() &&
+      (shared_output || secondary_side->txRb->isEmpty_isr())) {
+    uart = primary_side;
+    uart2 = shared_output ? primary_side : secondary_side;
+    primary_output->enable_tx_irq();
+    secondary_output->enable_tx_irq();
+    return;
+  }
+#endif
   uart = primary_active;
   uart2 = shared_output ? primary_active : secondary_active;
 
@@ -139,15 +152,36 @@ inline __attribute__((always_inline)) void run_md_tick(MCLSeq &self, MidiUartCla
 #endif
   if (!legacy_tick) return;
 
+#if defined(__AVR__)
+  // The previous tick's mask is now being transmitted. Keep the
+  // foreground scheduler informed before the next mask is built.
+  self.md_trig_playing = MDSeqTrack::md_trig_mask != 0;
+#endif
   MDSeqTrack::pre_seq(uart);
+  self.mdfx_track.activation_queued = false;
+
+  // Activate a standalone FX bank before the opening pressure locks. A
+  // control machine can write FX, and a pending machine load must still
+  // share the original cache command. Keep both cases in post_seq.
+  if (self.mdfx_track.seq()) {
+    uint8_t i = 0;
+    for (; i < self.num_md_tracks; ++i) {
+      const uint8_t model = MD.kit.models[i];
+      if (self.md_tracks[i].load_sound || (model & 0xf0) == CTR_AL_MODEL) {
+        break;
+      }
+    }
+    if (i == self.num_md_tracks) {
+      MDSeqTrack::send_cache(uart);
+      self.mdfx_track.activation_queued = true;
+    }
+  }
 
   for (uint8_t i = 0; i < self.num_md_tracks; i++) {
     self.md_tracks[i].seq(uart, uart2);
     self.md_arp_tracks[i].mute_state = self.md_tracks[i].mute_state;
     self.md_arp_tracks[i].seq(uart, uart2);
   }
-
-  self.mdfx_track.seq();
 
   MDSeqTrack::post_seq(uart);
   check_fill_wrap(self, self.md_tracks);

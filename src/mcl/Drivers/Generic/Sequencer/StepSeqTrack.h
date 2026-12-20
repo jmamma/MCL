@@ -118,7 +118,7 @@ public:
         return tps;
     }
 
-    uint8_t get_quantized_step(int8_t &microtiming_out, uint8_t quant = 255);
+    uint8_t get_quantized_step(int8_t &microtiming_out, uint8_t quant = 255, bool relative = false);
 };
 
 // ============================================================================
@@ -210,6 +210,7 @@ public:
 class StepSeqDataTrackBase : public StepSeqTrackCond {
 public:
     virtual uint8_t lock_slot_count() const = 0;
+    virtual bool relativeTiming() const { return false; }
     virtual uint8_t swing_amount_value() const = 0;
     virtual int8_t microtiming_value(uint8_t step) const = 0;
     virtual void set_microtiming_value(uint8_t step, int8_t value) = 0;
@@ -313,6 +314,8 @@ public:
     using DataBase::slide_mask;
     using DataBase::steps;
     using DataBase::swing_amount;
+    using DataBase::relative_timing;
+    bool relativeTiming() const override { return relative_timing; }
     using DataBase::swing_mask;
     using DataBase::track_length;
     using DataBase::track_speed;

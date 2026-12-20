@@ -156,7 +156,9 @@ template <std::size_t LockCount>
 class BasicStepSeqTrackData
     : public BasicStepSeqTrackFixedData<LockCount> {
 public:
-    uint8_t swing_amount;
+    // Swing uses 0..30. Old grid slots have bit 7 clear (fixed timing).
+    uint8_t swing_amount : 7;
+    uint8_t relative_timing : 1;
     uint8_t locks[STEPSEQ_NUM_LOCK_SLOTS];
 
     const uint8_t* data() const {

@@ -247,6 +247,14 @@ public:
 };
 
 /**
+ * MDX refuses a Kit with an LFO aimed at a track or parameter that doesn't
+ * exist, and an old project can hold one. Such an LFO gets the default MDX
+ * gives it: the track itself, parameter 0, shapes 0 and 4, type FREE.
+ * `header` is the destination track, destination parameter, shapes and type.
+ **/
+void md_repair_lfo_header(uint8_t *header, uint8_t track);
+
+/**
  * The machine record stored before track storage version 6 and sound file
  * version 2001: 24 parameters and no LFO-B or output routing.
  **/
@@ -302,6 +310,8 @@ public:
   void init_extended();
   /** Widen a record read in the MDMachineV1 layout, in place. **/
   void upgrade_v1();
+  /** md_repair_lfo_header for LFO-A and LFO-B. **/
+  void repair_lfos(uint8_t track);
 
 #if defined(__AVR__)
   void scale_vol(uint8_t scale);

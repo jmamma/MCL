@@ -403,6 +403,24 @@ void MDMachine::upgrade_v1() {
   init_extended();
 }
 
+void md_repair_lfo_header(uint8_t *header, uint8_t track) {
+  // Tracks 16-19 are MDX's master effects. A machine message carries 7-bit
+  // bytes, so "no destination" (255) would arrive as track 127: repair it too.
+  if (header[0] < 20 && header[1] < SPS_PARAMS_PER_TRACK) {
+    return;
+  }
+  header[0] = track;
+  header[1] = 0;
+  header[2] = 0;
+  header[3] = 4;
+  header[4] = 0;
+}
+
+void MDMachine::repair_lfos(uint8_t track) {
+  md_repair_lfo_header(&lfo.destinationTrack, track);
+  md_repair_lfo_header(lfoB, track);
+}
+
 void MDKit::get_ext(uint8_t track, MDMachine *machine) const {
 #if defined(__AVR__)
   kit65_read(track * kKit65LfoB, machine->lfoB, 5);

@@ -1,3 +1,37 @@
+MCL 5.11 21/12/2026
+
+**** IMPORTANT ****
+
+Please upgrade your Machinedrum to MDX X.20E before using MCL 5.11.
+
+Projects already opened in MCL 5.10 need no further conversion. If you
+are upgrading from an earlier version, see the project upgrade notes
+under MCL 5.10 below.
+
+*******************
+
+- Row transitions
+
+  Improved the timing and reliability of row transitions with X.20.
+
+  Loading the same slots in quick succession could cause the
+  sequencer to lag.
+
+- Machinedrum Kits and LFOs
+
+  Kits from older projects with an invalid LFO destination no longer
+  fail on the Machinedrum with "ERROR CODE 8!".
+
+- Step Editor
+
+  The Machinedrum's trig LEDs now respond faster when you add or
+  remove a trig.
+
+- Bank popup on MegaCommand and MegaCMD
+
+  Loading rows with BANK + TRIG now matches MDX. The popup stays
+  open for about 1.5 seconds after you release the bank key.
+
 MCL 5.10 27/11/2026
 
 **** IMPORTANT ****
