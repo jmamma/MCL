@@ -1,48 +1,36 @@
-MCL 5.11 (unreleased)
+MCL 5.11 21/12/2026
+
+**** IMPORTANT ****
+
+Please upgrade your Machinedrum to MDX X.20E before using MCL 5.11.
 
 Projects already opened in MCL 5.10 need no further conversion. If you
 are upgrading from an earlier version, see the project upgrade notes
 under MCL 5.10 below.
 
-- Row changes on MegaCommand and MegaCMD
+*******************
 
-  A track could start one sequencer tick late when a clock arrived as
-  MCL set up a row change. MCL now sets the countdown and reads the
-  clock in the same interrupt-safe operation.
+- Row transitions
 
-  During playback, MCL gives a buffered trig priority when machine
-  or FX data for the next row could delay it at Turbo 8x. A row
-  display refresh can also wait until the opening trigs are sent.
-  With X.20, MCL gives the MD time to process the hit before sending
-  more machine or FX data for a later row.
+  Improved the timing and reliability of row transitions with X.20.
 
-  With row length as the quantization setting, new selections could
-  stall when another track already had a change due. They could also
-  use the wrong boundary after 256 steps. Row loads at the clock
-  rollover now use the same countdown as other rows.
-
-  A row that was ready in time could be pushed back a whole bar
-  because MCL rounded its load time up to the next 32nd note.
-  MegaCommand and MegaCMD now check the remaining sequencer ticks.
-
-  When only the master FX are due, MCL sends the FX change before the
-  opening locks on the same tick. Machine and FX changes due together
-  still go out together. Kits with control machines keep the previous
-  order.
+  Loading the same slots in quick succession could cause the
+  sequencer to lag.
 
 - Machinedrum Kits and LFOs
 
-  Some older projects contained an LFO aimed at a track or parameter
-  that does not exist. The Machinedrum could reject the Kit with
-  "ERROR CODE 8!". MCL now uses the MDX defaults for that LFO's
-  destination, waveforms and type when sending the machine or loading
-  the Kit. Valid master FX destinations are preserved.
+  Kits from older projects with an invalid LFO destination no longer
+  fail on the Machinedrum with "ERROR CODE 8!".
 
-- SPS-X microtiming
+- Step Editor
 
-  New SPS-X tracks use 24 subdivisions per step at every track speed.
-  Existing SPS-X grid slots keep their original timing. When importing
-  trigs from MDX X.20 E, SPS-X reads the pattern's timing mode.
+  The Machinedrum's trig LEDs now respond faster when you add or
+  remove a trig.
+
+- Bank popup on MegaCommand and MegaCMD
+
+  Loading rows with BANK + TRIG now matches MDX. The popup stays
+  open for about 1.5 seconds after you release the bank key.
 
 MCL 5.10 27/11/2026
 
