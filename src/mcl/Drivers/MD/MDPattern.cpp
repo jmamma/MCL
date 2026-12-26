@@ -115,7 +115,7 @@ bool md_compact_header(const SysexView &sysex, uint8_t &steps,
   // Sixteen raw header bytes occupy nineteen bytes after 7-bit packing.
   if (record_len < 32 || sysex.getByte(5) != MD_PATTERN_MESSAGE_ID ||
       sysex.getByte(6) != MD_PATTERN_VERSION_SPSX ||
-      sysex.getByte(7) != 1 ||
+      (sysex.getByte(7) != 1 && sysex.getByte(7) != MD_PATTERN_REVISION_STEPS) ||
       !ElektronHelper::checkSysexChecksum(
           sysex, 5, (uint16_t)(record_len - 5))) {
     return false;
@@ -161,6 +161,7 @@ bool md_compact_header(const SysexView &sysex, uint8_t &steps,
 //   33 bits 0-1 ALL scale, bits 2-4 ALL speed, bit 7 set when the ALL timing
 //      is stored apart from the master cycle. Without bit 7 the byte is the
 //      older scale (0-3), and the ALL length and speed follow the master.
+//      Bit 5 selects step CHNG (split timing only), bit 6 relative timing.
 //   34 master speed
 //   35 ALL length (1-64) with bit 7; without it, the older tempo multiplier
 // MDX sets bit 7 on any SCALE edit, and on a track sync from MCL.
@@ -170,20 +171,28 @@ enum {
   MD_COMPACT_ALL_SCALE_SPEED = 33,
   MD_COMPACT_MASTER_SPEED = 34,
   MD_COMPACT_ALL_LENGTH = 35,
+  MD_COMPACT_CHANGE = 39,
+  MD_COMPACT_STEP_CHANGE = 0x20,
   MD_COMPACT_RELATIVE_TIMING = 0x40,
   MD_COMPACT_SPLIT_TIMING = 0x80
 };
 
-bool md_compact_timing_valid(const uint8_t *settings) {
+bool md_compact_timing_valid(const uint8_t *settings, uint8_t revision) {
   const uint8_t all_scale_speed = settings[MD_COMPACT_ALL_SCALE_SPEED];
   const uint8_t all_length = settings[MD_COMPACT_ALL_LENGTH];
   if (settings[MD_COMPACT_SCALE_MODE] > 1 ||
       settings[MD_COMPACT_MASTER_SPEED] > 7) {
     return false;
   }
+  // 64.2 uses every code, including 0 for 1024 steps. The 64.1
+  // preview only used step indices 1..224. All other 64.1 counts are loops.
+  const bool step = (all_scale_speed & MD_COMPACT_STEP_CHANGE) != 0;
+  const uint8_t code = settings[MD_COMPACT_CHANGE];
+  if (revision == MD_PATTERN_REVISION_STEPS ? !step : step && (!code || code > 224))
+    return false;
   if ((all_scale_speed & MD_COMPACT_SPLIT_TIMING) == 0)
     return (all_scale_speed & ~MD_COMPACT_RELATIVE_TIMING) <= 3 && all_length <= 1;
-  return (all_scale_speed & 0x20) == 0 && all_length >= 1 &&
+  return all_length >= 1 &&
          all_length <= ((all_scale_speed & 3) + 1) * 16;
 }
 
@@ -206,9 +215,9 @@ uint8_t md_compact_all_speed(const uint8_t *settings) {
   return settings[MD_COMPACT_MASTER_SPEED];
 }
 
-bool md_compact_settings_valid(const uint8_t *settings, uint8_t steps) {
+bool md_compact_settings_valid(const uint8_t *settings, uint8_t steps, uint8_t revision) {
   uint8_t kit = settings[36];
-  if (!md_compact_timing_valid(settings) || settings[28] > 1 ||
+  if (!md_compact_timing_valid(settings, revision) || settings[28] > 1 ||
       settings[29] > 1 || settings[30] > 1 ||
       (kit != 0xff && kit >= 64) ||
       !md_compact_wire_mask_fits(settings, steps) ||
@@ -222,6 +231,11 @@ bool md_compact_settings_valid(const uint8_t *settings, uint8_t steps) {
 bool md_compact_build_shape(const MDPattern &pattern, uint8_t steps,
                             MDCompactShape &shape) {
   memset(&shape, 0, sizeof(shape));
+  if (pattern.ext_master_speed != 0xff &&
+      (pattern.ext_master_speed > 7 || pattern.doubleTempo > 7 || pattern.scale > 3))
+    return false;
+  if (pattern.ext_step_change && pattern.ext_master_speed == 0xff)
+    return false;
   if (pattern.patternLength == 0 || pattern.patternLength > steps ||
       !md_compact_mask_fits(pattern.accentPattern, steps) ||
       !md_compact_mask_fits(pattern.slidePattern, steps) ||
@@ -298,11 +312,21 @@ void md_compact_pack_settings(ElektronDataToSysexEncoder *encoder,
   md_compact_pack8(encoder, pattern.slideEditAll ? 1 : 0);
   md_compact_pack8(encoder, pattern.swingEditAll ? 1 : 0);
   md_compact_pack8(encoder, pattern.ext_scale_mode);
-  md_compact_pack8(encoder, pattern.patternLength);
+  const bool split = pattern.ext_master_speed != 0xff;
+  // A legacy INF or long master can play as 16..64 steps in MCL.
+  // Keep its actual value unless the shared length was explicitly edited.
+  const uint8_t imported = !pattern.isExtraPattern && pattern.ext_all_length > 32
+                               ? 32 : pattern.ext_all_length;
+  const bool resized = pattern.patternLength != imported;
+  const uint8_t master = split || !resized ? pattern.ext_master_length : pattern.patternLength;
+  const uint8_t all = resized ? pattern.patternLength : pattern.ext_all_length;
+  md_compact_pack8(encoder, master);
   md_compact_pack8(encoder, pattern.scale |
+      (split ? MD_COMPACT_SPLIT_TIMING | (pattern.doubleTempo << 2) : 0) |
+      (pattern.ext_step_change ? MD_COMPACT_STEP_CHANGE : 0) |
       (pattern.ext_relative_timing ? MD_COMPACT_RELATIVE_TIMING : 0));
-  md_compact_pack8(encoder, pattern.doubleTempo);
-  md_compact_pack8(encoder, pattern.ext_tempo_multiplier);
+  md_compact_pack8(encoder, split ? pattern.ext_master_speed : pattern.doubleTempo);
+  md_compact_pack8(encoder, split ? all : pattern.ext_tempo_multiplier);
   md_compact_pack8(encoder, pattern.kit);
   md_compact_pack8(encoder, pattern.ext_chain_row);
   md_compact_pack8(encoder, pattern.ext_chain_loops);
@@ -621,6 +645,10 @@ void MDPattern::clearPattern() {
 #if !defined(__AVR__)
   version = 0x03;
   ext_relative_timing = false;
+  ext_master_length = 0;
+  ext_all_length = 0;
+  ext_master_speed = 0xff;
+  ext_step_change = false;
   memset(ext_microtiming, 0, sizeof(ext_microtiming));
   memset(ext_step_flags, 0, sizeof(ext_step_flags));
   memset(ext_condition_mode_high, 0, sizeof(ext_condition_mode_high));
@@ -750,7 +778,7 @@ bool MDPattern::fromSysex40(const SysexView &sysex) {
   decoder.skip(MD_COMPACT_HEADER_BYTES);
   uint8_t settings[MD_COMPACT_SETTINGS_BYTES];
   decoder.get(settings, sizeof(settings));
-  if (!md_compact_settings_valid(settings, steps))
+  if (!md_compact_settings_valid(settings, steps, sysex.getByte(7)))
     return false;
 
   MDCompactShape shape;
@@ -808,10 +836,8 @@ bool MDPattern::fromSysex40(const SysexView &sysex) {
   // MCL tracks loop on their own lengths and speeds, so import each track's
   // playing length and speed. patternLength and doubleTempo hold the ALL
   // timing, which every track plays in ALL mode and a TRACK mode track
-  // without its own length or speed plays. The master cycle of TRACK mode
-  // (a length of 1-255 steps or INF, and the master speed) has no place in
-  // MCL: tracks keep looping as they do with INF. A 32-step record plays at
-  // most 32 steps, as on the Machinedrum.
+  // without its own length or speed plays. Keep MASTER timing and CHNG for
+  // a whole-pattern send. They never change MCL's own track loop lengths.
   const bool all_mode = settings[MD_COMPACT_SCALE_MODE] != 0;
   const uint8_t all_length = md_compact_all_length(settings);
   ext_scale_mode = settings[MD_COMPACT_SCALE_MODE];
@@ -820,14 +846,18 @@ bool MDPattern::fromSysex40(const SysexView &sysex) {
   ext_relative_timing = (settings[MD_COMPACT_ALL_SCALE_SPEED] & MD_COMPACT_RELATIVE_TIMING) != 0;
   scale = settings[MD_COMPACT_ALL_SCALE_SPEED] & 3;
   doubleTempo = md_compact_all_speed(settings);
-  ext_tempo_multiplier =
-      (settings[MD_COMPACT_ALL_SCALE_SPEED] & MD_COMPACT_SPLIT_TIMING)
-          ? 0
-          : settings[MD_COMPACT_ALL_LENGTH];
+  ext_master_length = settings[MD_COMPACT_MASTER_LENGTH];
+  ext_all_length = all_length;
+  if (settings[MD_COMPACT_ALL_SCALE_SPEED] & MD_COMPACT_SPLIT_TIMING) {
+    ext_master_speed = settings[MD_COMPACT_MASTER_SPEED];
+    ext_step_change = (settings[MD_COMPACT_ALL_SCALE_SPEED] & MD_COMPACT_STEP_CHANGE) != 0;
+  } else {
+    ext_tempo_multiplier = settings[MD_COMPACT_ALL_LENGTH];
+  }
   kit = settings[36];
   ext_chain_row = settings[37];
   ext_chain_loops = settings[38];
-  chain_change = settings[39];
+  chain_change = settings[MD_COMPACT_CHANGE];
   isExtraPattern = steps == 64;
 
   ElektronSysexDecoder apply(sysex, 9);
@@ -875,11 +905,16 @@ uint16_t MDPattern::toSysex40(
     return 0;
   }
 
-  ElektronHelper::beginSysexEncode(
-      encoder, machinedrum_sysex_hdr,
-      sizeof(machinedrum_sysex_hdr),
-      MD_PATTERN_MESSAGE_ID, MD_PATTERN_VERSION_SPSX,
-      origPosition);
+  // The common Elektron header always writes revision 1. Only this
+  // compact pattern header depends on the contents of the pattern.
+  encoder->stop7Bit();
+  encoder->begin();
+  encoder->pack(machinedrum_sysex_hdr, sizeof(machinedrum_sysex_hdr));
+  encoder->pack8(MD_PATTERN_MESSAGE_ID);
+  encoder->pack8(MD_PATTERN_VERSION_SPSX);
+  encoder->pack8(ext_step_change ? MD_PATTERN_REVISION_STEPS : 1);
+  encoder->startChecksum();
+  encoder->pack8(origPosition);
   encoder->start7Bit();
   encoder->pack(md_compact_magic, sizeof(md_compact_magic));
   md_compact_pack8(encoder, MD_PATTERN_SCHEMA_SPSX);

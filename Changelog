@@ -1,3 +1,15 @@
+Unreleased
+
+- Machinedrum pattern transfers
+
+  On TBD and desktop, MD > IMPORT now reads Pattern SysEx 64.2 from
+  MDX X.20 F, including CHNG intervals up to 1024 steps. Patterns
+  with CHNG set to LEN or an older LOOP count still use 64.1.
+
+  Sending a pattern back preserves the master length and speed,
+  including INF and lengths above 64 steps. MCL tracks keep their
+  own lengths and speeds.
+
 MCL 5.11 21/12/2026
 
 **** IMPORTANT ****

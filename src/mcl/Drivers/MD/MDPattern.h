@@ -15,6 +15,7 @@
 #if !defined(__AVR__)
 #define MD_PATTERN_VERSION_SPSX    0x40
 #define MD_PATTERN_SCHEMA_SPSX     0x40
+#define MD_PATTERN_REVISION_STEPS  0x02
 #define MD_PATTERN_LOCK_SLOTS      SPS_PARAMS_PER_TRACK
 // Maximum number of distinct param-lock rows the host can transmit in an SPS-X
 // pattern. The base ElektronPattern::locks[64][64] array covers rows 0-63;
@@ -110,6 +111,11 @@ public:
   /** SPS-X extension fields (hosted/RP2040 only) **/
   uint8_t version;
   bool ext_relative_timing;
+  // The MD clock stays separate from the timing MCL imports into tracks.
+  uint8_t ext_master_length = 0;
+  uint8_t ext_all_length = 0;      // received ALL length before track clamping
+  uint8_t ext_master_speed = 0xff; // 0xff = legacy shared ALL/MASTER timing
+  bool ext_step_change = false;    // chain_change holds a step interval index
   int8_t ext_microtiming[16][64];
   uint8_t ext_step_flags[16][64];
   // The second bit of each step's condition mode, one bit per step: MDX's
