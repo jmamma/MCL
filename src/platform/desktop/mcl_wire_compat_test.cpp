@@ -1724,6 +1724,44 @@ bool checkMdxPatternTiming() {
     if (length == 0 || base[7] != MD_PATTERN_VERSION_SPSX)
         return false;
 
+    // Exercise compact receive *and* send. The same byte values may mean
+    // loops or step intervals; an unmarked legacy count is never converted.
+    for (bool step : {false, true}) for (unsigned code = 0; code < 256; ++code) {
+        auto message = base;
+        const uint8_t flags = 0x80 | 1 | (1 << 2) | (step ? 0x20 : 0) | (code & 0x40);
+        const uint8_t master = (code & 1) ? 255 : 0;
+        if (!patchCompactPattern(message, length, [&](uint8_t* s, uint8_t*) {
+              s[31] = 0; s[32] = master; s[33] = flags; s[34] = 6; s[35] = 24;
+              s[37] = 127; s[38] = 3; s[39] = code;
+            })) return false;
+        auto decoded = std::make_unique<MDPattern>();
+        for (uint8_t revision : {0, 1, 2, 3}) {
+            message[8] = revision;
+            const bool valid = revision == 1 ? !step || (code && code <= 224)
+                                             : revision == 2 && step;
+            if (decodePatternMessage(message.data(), length, *decoded) != valid) return false;
+        }
+        // A valid 64.1 preview is upgraded to 64.2 on write.
+        message[8] = step && (!code || code > 224) ? 2 : 1;
+        if (!decodePatternMessage(message.data(), length, *decoded)) return false;
+        if (decoded->ext_step_change != step || decoded->chain_change != code ||
+            decoded->patternLength != 24 || decoded->doubleTempo != 1) return false;
+        ElektronDataToSysexEncoder out(message.data());
+        if (decoded->toSysex(&out) != length || message[7] != 64 ||
+            message[8] != (step ? 2 : 1)) return false;
+        std::array<uint8_t, 8192> body{};
+        if (ElektronHelper::ElektronSysexToData(message.data() + 10, body.data(), length - 15)
+            < 16 + 40) return false;
+        const uint8_t* s = body.data() + 16;
+        if (s[31] != 0 || s[32] != master || s[33] != flags || s[34] != 6 ||
+            s[35] != 24 || s[37] != 127 || s[38] != 3 || s[39] != code) return false;
+        if (step) {
+            decoded->ext_master_speed = 0xff; // step flag requires split timing
+            ElektronDataToSysexEncoder invalid(message.data());
+            if (decoded->toSysex(&invalid) != 0) return false;
+        }
+    }
+
     struct Case {
         uint8_t mode, masterLength, allScaleSpeed, masterSpeed, allLength;
         bool valid;
@@ -1745,6 +1783,7 @@ bool checkMdxPatternTiming() {
         {1, 0, 0x80 | 0 | (7 << 2), 5, 1, true, 1, 7, 0, 1, 7, 1, 7},
         // Older records: INF takes the scale's length, longer ones stop at 64.
         {0, 0, 3, 1, 0, true, 64, 1, 3, 48, 1, 64, 4},
+        {0, 129, 3, 0, 1, true, 64, 0, 3, 48, 0, 64, 4},
         {1, 100, 0, 0, 1, true, 64, 0, 0, 64, 0, 64, 0},
         {0, 20, 1, 3, 0, true, 20, 3, 1, 48, 3, 20, 4},
         // Invalid timing.
@@ -1784,6 +1823,23 @@ bool checkMdxPatternTiming() {
         }
         if (!ok)
             continue;
+        // MCL plays the effective ALL length. Sending an unchanged legacy
+        // dump must keep the original master, including INF and lengths >64.
+        auto checkLengths = [&](uint8_t master, uint8_t all) {
+            ElektronDataToSysexEncoder out(message.data());
+            if (decoded->toSysex(&out) != length) return false;
+            std::array<uint8_t, 8192> body{};
+            if (ElektronHelper::ElektronSysexToData(message.data() + 10, body.data(), length - 15)
+                < 16 + 40) return false;
+            const uint8_t* s = body.data() + 16;
+            return s[32] == master && s[33] == c.allScaleSpeed &&
+                   s[34] == c.masterSpeed && s[35] == all;
+        };
+        if (!checkLengths(c.masterLength, c.allLength)) return false;
+        decoded->setLength(12);
+        const bool split = (c.allScaleSpeed & 0x80) != 0;
+        if (!checkLengths(split ? c.masterLength : 12, split ? 12 : c.allLength)) return false;
+        decoded->setLength(c.length);
         SPSXSeqTrack spsx1, spsx2;
         for (SPSXSeqTrack* track : {&spsx1, &spsx2}) {
             // As SPSXTrack imports a row.
