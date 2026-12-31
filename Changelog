@@ -2,8 +2,7 @@ MCL 5.12 (unreleased)
 
 - MDX X.20 F compatibility
 
-  You can upgrade to MDX X.20 F and keep MCL 5.11. Grid saves, row
-  playback and Kit and Global transfers work as before.
+  MCL 5.11 works with MDX X.20 F on MegaCommand and MegaCMD.
 
   On MegaCommand and MegaCMD, MD > IMPORT still uses the legacy
   format. It omits CHNG and cannot import TRACK patterns with
